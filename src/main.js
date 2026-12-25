@@ -1,3 +1,15 @@
+import { scope, grade, inspectAudio, waveform, mixer } from "./finish.js";
+let mix;
+import { Layers } from "lucide";
+import {
+  properties,
+  pose,
+  keyAt,
+  composite,
+  parseCaptions,
+  subtitles,
+  strength,
+} from "./composite.js";
 import "./style.css";
 import {
   createElement,
@@ -59,6 +71,7 @@ const btn = (id, i, name, cls = "plain", show = false) =>
 const tabs = {
   Media: Film,
   Clip: SlidersHorizontal,
+  Layers,
   Text: Type,
   Audio: Music,
   Color: Palette,
@@ -71,7 +84,7 @@ document.body.innerHTML = `<div id="app"><header>${logo}<b class="desktop">Splic
   .map(([k, i]) => btn(k, i, k, "tab", true))
   .join(
     "",
-  )}</nav><aside class="fold"><div class="spread"><h2 id="section"></h2>${btn("fold", X, "Close panel", "mobile plain")}</div><div id="panel"></div></aside><div id="viewer"><div class="spread"><small>Preview</small><select aria-label="Aspect ratio" id="ratio">${["16:9", "9:16", "1:1", "4:5", "4:3", "21:9"].map((x) => "<option>" + x + "</option>").join("")}</select></div><div class="frame"><canvas id="canvas"></canvas></div><div class="controls"><span id="time" class="time"></span><small id="length"></small><div class="grow"></div>${btn("back", SkipBack, "Start")}${btn("play", Play, "Play or pause", "play")}${btn("next", SkipForward, "Next cut")}<div class="grow"></div>${btn("full", Maximize, "Fullscreen")}</div></div></main><div id="timeline"><div id="tools">${btn("undo", Undo2, "Undo")}${btn("redo", Redo2, "Redo")}<span class="gap"></span>${btn("cut", Scissors, "Split", "plain", true)}${btn("copy", Copy, "Duplicate")}${btn("remove", Trash2, "Delete")}${btn("left", ChevronLeft, "Move left")}${btn("right", ChevronRight, "Move right")}<div class="grow"></div>${btn("magic", Sparkles, "AI Cut", "ai desktop", true)}${icon(ZoomOut)}<input aria-label="Timeline zoom" type="range" min="1" max="18" value="1" id="zoom">${icon(ZoomIn)}</div><div id="scroll"><div id="strip"><div id="ruler"></div><div id="tracks"></div><div id="head"></div></div></div></div></div><dialog id="box"></dialog><input id="file" type="file" accept="video/*,audio/*,image/*" multiple hidden><div id="toast" hidden></div>`;
+  )}</nav><aside class="fold"><div class="spread"><h2 id="section"></h2>${btn("fold", X, "Close panel", "mobile plain")}</div><div id="panel"></div></aside><div id="viewer"><div class="spread"><button class="plain" id="still" title="Save current frame as PNG">Save frame</button><select aria-label="Aspect ratio" id="ratio">${["16:9", "9:16", "1:1", "4:5", "4:3", "21:9"].map((x) => "<option>" + x + "</option>").join("")}</select></div><div class="frame"><canvas id="canvas"></canvas></div><div class="controls"><span id="time" class="time"></span><small id="length"></small><div class="grow"></div>${btn("back", SkipBack, "Start")}${btn("play", Play, "Play or pause", "play")}${btn("next", SkipForward, "Next cut")}<div class="grow"></div>${btn("full", Maximize, "Fullscreen")}</div></div></main><div id="timeline"><div id="tools">${btn("undo", Undo2, "Undo")}${btn("redo", Redo2, "Redo")}<span class="gap"></span>${btn("cut", Scissors, "Split", "plain", true)}${btn("copy", Copy, "Duplicate")}${btn("remove", Trash2, "Delete")}${btn("left", ChevronLeft, "Move left")}${btn("right", ChevronRight, "Move right")}<div class="grow"></div>${btn("magic", Sparkles, "AI Cut", "ai desktop", true)}${icon(ZoomOut)}<input aria-label="Timeline zoom" type="range" min="1" max="18" value="1" id="zoom">${icon(ZoomIn)}</div><div id="scroll"><div id="strip"><div id="ruler"></div><div id="tracks"></div><div id="head"></div></div></div></div></div><dialog id="box"></dialog><input id="file" type="file" accept="video/*,audio/*,image/*" multiple hidden><div id="toast" hidden></div>`;
 const canvas = $("canvas"),
   g = canvas.getContext("2d"),
   aside = document.querySelector("aside"),
@@ -228,6 +241,12 @@ async function source(file, id = crypto.randomUUID()) {
   return id;
 }
 function add(id) {
+  if (layers().some((l) => l.id === id)) {
+    source(sources.get(id).file)
+      .then(add)
+      .catch((e) => toast(e.message));
+    return;
+  }
   change(() => {
     const s = sources.get(id);
     if (s.type === "audio") {
@@ -287,6 +306,20 @@ function draw() {
   const factor = offset / duration(c),
     zoom = Math.max(0.01, (c.scale + c.push * factor) / 100);
   g.save();
+  const progress = clamp(offset / Math.min(0.6, duration(c)), 0, 1);
+  if (c.entry === "Wipe" || c.entry === "Iris") {
+    g.beginPath();
+    if (c.entry === "Wipe") g.rect(0, 0, w * progress, h);
+    else g.arc(w / 2, h / 2, (Math.hypot(w, h) * progress) / 2, 0, Math.PI * 2);
+    g.clip();
+  }
+  if (c.entry === "Slide") g.translate(-w * (1 - progress) ** 3, 0);
+  if (c.entry === "Spin") {
+    g.translate(w / 2, h / 2);
+    g.rotate((1 - progress) ** 2 * Math.PI);
+    g.scale(0.2 + 0.8 * progress, 0.2 + 0.8 * progress);
+    g.translate(-w / 2, -h / 2);
+  }
   g.translate(w * (0.5 + c.pan / 100), h * (0.5 + c.lift / 100));
   g.rotate((c.rotate * Math.PI) / 180);
   g.scale(c.mirror ? -zoom : zoom, zoom);
@@ -321,6 +354,19 @@ function draw() {
     g.drawImage(scenic, 0, 0);
   }
   g.restore();
+  grade(g, c);
+  if ($("histogram") && !recorder) scope($("histogram"), canvas);
+  for (const layer of layers()) {
+    const local = t - layer.start,
+      s = src(layer);
+    if (
+      !layer.hidden &&
+      local >= 0 &&
+      local <= layer.length &&
+      s.type !== "audio"
+    )
+      composite(g, layer, s.element, local);
+  }
   for (const l of state.texts)
     if (t >= l.start && t <= l.end) {
       g.save();
@@ -332,7 +378,40 @@ function draw() {
       g.shadowColor = "#000b";
       g.shadowBlur = size * 0.12;
       g.shadowOffsetY = size * 0.06;
-      let lines = l.body.split("\n");
+      const reveal = clamp((t - l.start) / 0.45, 0, 1);
+      if (l.style === "Fade")
+        g.globalAlpha = Math.min(reveal, clamp((l.end - t) / 0.45, 0, 1));
+      if (l.style === "Slide") g.translate(0, size * (1 - reveal) ** 2);
+      if (l.style === "Pop") {
+        const f = 0.6 + 0.4 * reveal + 0.15 * Math.sin(Math.PI * reveal);
+        g.translate((w * l.x) / 100, (h * l.y) / 100);
+        g.scale(f, f);
+        g.translate((-w * l.x) / 100, (-h * l.y) / 100);
+      }
+      const body =
+        l.style === "Typewriter"
+          ? Array.from(l.body)
+              .slice(0, Math.ceil((t - l.start) * 22))
+              .join("")
+          : l.body;
+      let lines = body.split("\n");
+      if (l.style === "Box") {
+        g.save();
+        g.fillStyle = "#080a10c9";
+        let width = Math.min(
+          w * 0.98,
+          Math.max(...lines.map((line) => g.measureText(line).width)) +
+            size * 0.7,
+        );
+        let height = lines.length * size * 1.15 + size * 0.35;
+        g.fillRect(
+          (w * l.x) / 100 - width / 2,
+          (h * l.y) / 100 - height / 2,
+          width,
+          height,
+        );
+        g.restore();
+      }
       lines.forEach((line, i) =>
         g.fillText(
           line,
@@ -352,14 +431,14 @@ function audio() {
     silence.offset.value = 0;
     silence.connect(bus);
     silence.start();
+    mix = mixer(ctx, bus);
   }
   ctx.resume();
   for (const s of sources.values())
     if (["video", "audio"].includes(s.type) && !s.gain) {
       s.gain = ctx.createGain();
       ctx.createMediaElementSource(s.element).connect(s.gain);
-      s.gain.connect(ctx.destination);
-      s.gain.connect(bus);
+      s.gain.connect(mix.input);
     }
 }
 function sync(s, time, speed, volume, force) {
@@ -373,6 +452,7 @@ function sync(s, time, speed, volume, force) {
   if (running && v.paused && !v.ended) v.play().catch(() => {});
 }
 function paint(force = false) {
+  mix?.update(state.mix || {});
   let pos = position(state.clips, t),
     s = src(pos?.c);
   if (active !== pos?.c) {
@@ -388,11 +468,40 @@ function paint(force = false) {
       pos.c.volume,
       force,
     );
+  for (const layer of layers()) {
+    const local = t - layer.start,
+      s = src(layer);
+    if (s.type === "image") continue;
+    if (layer.hidden || local < 0 || local >= layer.length) {
+      s.element.pause();
+      continue;
+    }
+    sync(
+      s,
+      local + layer.offset,
+      1,
+      pose(layer, local).volume * strength(layer, local),
+      force || s.element.paused,
+    );
+  }
   let m = state.music;
   if (m) {
     const time = t - m.delay + m.offset;
     if (t >= m.delay && time < src(m).length)
-      sync(src(m), time, 1, m.volume, force);
+      sync(
+        src(m),
+        time,
+        1,
+        m.volume *
+          strength(
+            {
+              fade: m.fade,
+              length: Math.min(end() - m.delay, src(m).length - m.offset),
+            },
+            t - m.delay,
+          ),
+        force,
+      );
     else src(m).element.pause();
   }
   draw();
@@ -452,6 +561,12 @@ function timeline() {
   for (let x = 0; x < d; x += step)
     marks +=
       '<span style="left:' + (100 * x) / d + '%">' + +x.toFixed(2) + "s</span>";
+  if (state.music?.beats)
+    for (const beat of state.music.beats) {
+      const time = beat - state.music.offset + state.music.delay;
+      if (beat >= state.music.offset && time < d)
+        marks += '<i class="beat" style="left:' + (time * 100) / d + '%"></i>';
+    }
   html("ruler", marks);
   const layer = (l, i, a = false) =>
     '<div class="layer ' +
@@ -488,6 +603,23 @@ function timeline() {
         )
         .join("") +
       "</div>" +
+      layers()
+        .map(
+          (l, i) =>
+            '<div class="track overlayTrack">' +
+            layer(
+              {
+                start: l.start,
+                end: l.start + l.length,
+                body: (l.hidden ? "○ " : "") + src(l).name,
+              },
+              -2 - i,
+              src(l).type === "audio",
+            ) +
+            "</div>",
+        )
+        .reverse()
+        .join("") +
       state.texts
         .map((l, i) => '<div class="track">' + layer(l, i) + "</div>")
         .join("") +
@@ -524,6 +656,7 @@ $("ruler").onpointermove = (e) => {
   if ($("ruler").hasPointerCapture(e.pointerId)) scrub(e);
 };
 $("tracks").onclick = (e) => {
+  if (skipTrackClick) return;
   let el = e.target.closest("[data-i],[data-layer]");
   if (!el) return;
   scrub(e);
@@ -531,6 +664,9 @@ $("tracks").onclick = (e) => {
     index = +el.dataset.i;
     timeline();
     openTab("Clip");
+  } else if (+el.dataset.layer <= -2) {
+    layerIndex = -2 - Number(el.dataset.layer);
+    openTab("Layers");
   } else if (+el.dataset.layer < 0) openTab("Audio");
   else {
     textIndex = +el.dataset.layer;
@@ -638,19 +774,289 @@ const action = (id, label, cls = "") =>
   '<button class="wide ' + cls + '" id="' + id + '">' + label + "</button>";
 const picker = (label) =>
   '<label class="file" for="file">' + icon(Upload) + label + "</label>";
+let layerIndex = 0;
+const layers = () => (state.layers ??= []);
+function layerPanel() {
+  const list = layers();
+  layerIndex = clamp(layerIndex, 0, Math.max(0, list.length - 1));
+  const l = list[layerIndex];
+  const choices = (key, label, items) =>
+    "<label>" +
+    label +
+    '<select data-setting="' +
+    key +
+    '">' +
+    items
+      .map(
+        (v) =>
+          "<option " + (l[key] === v ? "selected" : "") + ">" + v + "</option>",
+      )
+      .join("") +
+    "</select></label>";
+  let view =
+    '<label class="file">＋ Add overlay or audio<input type="file" hidden id="overlay" accept="video/*,image/*,audio/*" multiple></label>';
+  view += list
+    .map(
+      (a, i) =>
+        '<button class="wide pick ' +
+        (i === layerIndex ? "active" : "") +
+        '" data-pick="' +
+        i +
+        '">' +
+        (a.hidden ? "○ " : "") +
+        (i + 1) +
+        " · " +
+        esc(src(a).name) +
+        "</button>",
+    )
+    .reverse()
+    .join("");
+  if (!l)
+    view +=
+      "<p>Add a base clip in Media first. Stack video, photo and sound files here. Higher rows appear in front.</p>";
+  if (l) {
+    const local = clamp(t - l.start, 0, l.length),
+      currentPose = pose(l, local),
+      s = src(l);
+    const range = (key, label, min, max, step = 1) => {
+      const value = properties.includes(key) ? currentPose[key] : l[key];
+      return (
+        "<label><output>" +
+        Number(value.toFixed(2)) +
+        "</output>" +
+        label +
+        '<input data-control="' +
+        key +
+        '" type="range" step="' +
+        step +
+        '" min="' +
+        min +
+        '" max="' +
+        max +
+        '" value="' +
+        value +
+        '"></label>'
+      );
+    };
+    view +=
+      '<div class="grid">' +
+      action("hideLayer", l.hidden ? "Show" : "Hide") +
+      action("raise", "To front") +
+      "</div>";
+    view +=
+      '<label>Layer playhead<input id="localTime" type="range" min="0" max="' +
+      l.length +
+      '" step=".01" value="' +
+      local +
+      '"></label><div class="grid">' +
+      action("setKey", "◆ " + local.toFixed(2) + " s", "primary") +
+      action("removeKey", "Delete key") +
+      "</div>";
+    view +=
+      '<div class="keys">' +
+      l.keys
+        .map(
+          (k, i) =>
+            '<button data-jump="' +
+            i +
+            '" class="' +
+            (Math.abs(k.time - local) < 0.006 ? "active" : "") +
+            '">◆ ' +
+            k.time.toFixed(2) +
+            "</button>",
+        )
+        .join("") +
+      "</div><small>Drag the preview to position. Add a key, move the layer playhead, then adjust a transform or volume to create another key.</small>";
+    if (l.keys.length)
+      view += choices("ease", "Interpolation", ["Linear", "Smooth", "Hold"]);
+    if (s.type !== "audio")
+      view +=
+        range("x", "Horizontal (%)", -50, 150) +
+        range("y", "Vertical (%)", -50, 150) +
+        range("scale", "Scale (%)", 1, 400) +
+        range("rotation", "Rotation (°)", -360, 360) +
+        range("opacity", "Opacity (%)", 0, 100) +
+        choices("mask", "Mask", [
+          "None",
+          "Circle",
+          "Ellipse",
+          "Rounded",
+          "Diamond",
+        ]) +
+        choices("blend", "Blend", [
+          "source-over",
+          "screen",
+          "multiply",
+          "overlay",
+          "lighten",
+          "darken",
+          "difference",
+          "color-dodge",
+          "soft-light",
+        ]) +
+        '<label>Chroma key<input type="color" data-setting="color" value="' +
+        l.color +
+        '"></label>' +
+        range("tolerance", "Key tolerance · 0 disables", 0, 250);
+    if (s.type !== "image") view += range("volume", "Gain", 0, 2, 0.01);
+    view +=
+      range(
+        "fade",
+        "Audio / visual fade (s)",
+        0,
+        Math.min(5, l.length / 2),
+        0.01,
+      ) +
+      range("start", "Timeline start (s)", 0, Math.max(0, end() - 0.08), 0.01) +
+      range(
+        "length",
+        "Duration (s)",
+        0.08,
+        s.type === "image" ? Math.max(0.08, end()) : s.length - l.offset,
+        0.01,
+      );
+    if (s.type !== "image")
+      view += range("offset", "Source in (s)", 0, s.length - 0.08, 0.01);
+    view += action("dropLayer", "Remove layer");
+  }
+  html("panel", view);
+  $("overlay").onchange = async (e) => {
+    if (!end()) return toast("Add a base clip in Media");
+    stop();
+    for (const file of Array.from(e.target.files)) {
+      try {
+        const id = await source(file),
+          s = sources.get(id);
+        change(() => {
+          if (t > end() - 0.08) t = 0;
+          layerIndex =
+            layers().push({
+              id,
+              start: t,
+              length: Math.min(end() - t, s.length),
+              offset: 0,
+              volume: 1,
+              fade: 0,
+              x: 50,
+              y: 50,
+              scale: 50,
+              rotation: 0,
+              opacity: 100,
+              blend: "source-over",
+              mask: "None",
+              color: "#00ff00",
+              tolerance: 0,
+              ease: "Linear",
+              keys: [],
+            }) - 1;
+        });
+      } catch (e) {
+        toast(e.message);
+      }
+    }
+  };
+  if (!l) return;
+  const local = () => clamp(t - l.start, 0, l.length);
+  const jump = (time) => {
+    seek(l.start + time);
+    panel();
+  };
+  document.querySelectorAll("[data-pick]").forEach(
+    (el) =>
+      (el.onclick = () => {
+        layerIndex = +el.dataset.pick;
+        seek(list[layerIndex].start);
+        panel();
+      }),
+  );
+  document
+    .querySelectorAll("[data-jump]")
+    .forEach((el) => (el.onclick = () => jump(l.keys[+el.dataset.jump].time)));
+  $("localTime").oninput = (e) => seek(l.start + Number(e.target.value));
+  $("localTime").onchange = panel;
+  on("setKey", () => change(() => keyAt(l, local())));
+  on("removeKey", () =>
+    change(() => {
+      const values = pose(l, local());
+      l.keys = l.keys.filter((k) => Math.abs(k.time - local()) > 0.006);
+      if (!l.keys.length) for (const k of properties) l[k] = values[k];
+    }),
+  );
+  on("dropLayer", () => change(() => list.splice(layerIndex, 1)));
+  on("hideLayer", () => change(() => (l.hidden = !l.hidden)));
+  on("raise", () =>
+    change(() => {
+      list.splice(layerIndex, 1);
+      layerIndex = list.push(l) - 1;
+    }),
+  );
+  document
+    .querySelectorAll("[data-setting]")
+    .forEach(
+      (el) =>
+        (el.onchange = () => change(() => (l[el.dataset.setting] = el.value))),
+    );
+  document.querySelectorAll("[data-control]").forEach((el) => {
+    let editing = false;
+    el.oninput = () => {
+      stop();
+      if (!editing) {
+        remember();
+        editing = true;
+      }
+      const k = el.dataset.control,
+        value = +el.value;
+      if (t < l.start || t > l.start + l.length) t = l.start;
+      if (properties.includes(k) && l.keys.length)
+        keyAt(l, local(), { [k]: value });
+      else l[k] = value;
+      if (k === "offset")
+        l.length = Math.min(l.length, src(l).length - l.offset);
+      if (k === "start" || k === "offset") t = l.start;
+      if (k === "length") t = Math.min(end(), l.start + l.length - 0.01);
+      el.previousElementSibling.textContent = el.value;
+      timeline();
+      paint(true);
+    };
+    el.onchange = panel;
+  });
+}
+function captionTools() {
+  $("captions").onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const cues = parseCaptions(await file.text());
+    if (!cues.length) return toast("No timed captions found");
+    change(() => {
+      textIndex = state.texts.length;
+      state.texts.push(...cues);
+      t = cues[0].start;
+    });
+  };
+  on("srt", () => {
+    if (!state.texts.length) return toast("Add a title or subtitle first");
+    deliver(
+      new Blob([subtitles(state.texts)], { type: "application/x-subrip" }),
+      "captions.srt",
+    ).catch((e) => toast(e.message));
+  });
+}
+
 function panel() {
   let c = current(),
     target = c,
     s = "",
     l = state.texts[textIndex],
     m = state.music;
+  canvas.classList.toggle("moveable", tab === "Layers" || tab === "Text");
   $("section").textContent = tab;
   Object.keys(tabs).forEach((k) => $(k).classList.toggle("active", k === tab));
+  if (tab === "Layers") return layerPanel();
   const range = (key, label, min, max, step = 1) =>
     '<label><output id="val' +
     key +
     '">' +
-    Number(target[key].toFixed(2)) +
+    Number((target[key] ?? 0).toFixed(2)) +
     "</output>" +
     label +
     '<input type="range" data-key="' +
@@ -662,7 +1068,7 @@ function panel() {
     '" step="' +
     step +
     '" value="' +
-    target[key] +
+    (target[key] ?? 0) +
     '"></label>';
   if (tab === "Media" || tab === "Audio") {
     const assets = [...sources].filter(([id, a]) =>
@@ -680,6 +1086,14 @@ function panel() {
         range("volume", "Volume", 0, 2, 0.01) +
         range("offset", "Skip intro (s)", 0, src(m).length, 0.01) +
         range("delay", "Timeline start (s)", 0, end(), 0.01) +
+        range("fade", "Fade in / out (s)", 0, 8, 0.05) +
+        action("scanAudio", "Analyze waveform and beats") +
+        (m.peaks
+          ? '<canvas class="monitor" width="512" height="100" id="wave"></canvas><small>' +
+            m.beats.length +
+            " detected accents · tap waveform to seek</small>" +
+            action("beatCut", "Split video on accents")
+          : "") +
         action("clearMusic", "Remove audio");
     }
     s +=
@@ -712,6 +1126,22 @@ function panel() {
     target = l;
     s =
       action("addText", "＋ Add title", "primary") +
+      '<label class="file">Import SRT / VTT<input type="file" id="captions" hidden accept=".srt,.vtt"></label>' +
+      action("srt", "Export text as SRT") +
+      (l
+        ? '<label>Title style<select data-key="style">' +
+          ["Plain", "Box", "Fade", "Slide", "Pop", "Typewriter"]
+            .map(
+              (v) =>
+                "<option " +
+                (l.style === v ? "selected" : "") +
+                ">" +
+                v +
+                "</option>",
+            )
+            .join("") +
+          "</select></label>"
+        : "") +
       state.texts
         .map(
           (a, i) =>
@@ -764,6 +1194,18 @@ function panel() {
       range("pan", "Horizontal", -100, 100) +
       range("lift", "Vertical", -100, 100) +
       range("rotate", "Rotation", -180, 180) +
+      '<label>Entry effect<select data-key="entry">' +
+      ["None", "Slide", "Spin", "Wipe", "Iris"]
+        .map(
+          (v) =>
+            "<option " +
+            (c.entry === v ? "selected" : "") +
+            ">" +
+            v +
+            "</option>",
+        )
+        .join("") +
+      "</select></label>" +
       action("reset", "Reset clip");
   } else {
     s =
@@ -777,9 +1219,79 @@ function panel() {
       range("saturate", "Saturation", 0, 250) +
       range("hue", "Hue", -180, 180) +
       range("blur", "Blur", 0, 20, 0.2) +
-      range("sepia", "Sepia", 0, 100);
+      range("sepia", "Sepia", 0, 100) +
+      range("exposure", "Exposure (stops)", -2, 2, 0.05) +
+      range("warmth", "Warmth", -70, 70) +
+      range("shadows", "Shadows", -90, 90) +
+      range("highlights", "Highlights", -90, 90) +
+      range("vignette", "Vignette", 0, 100) +
+      action("copyGrade", "Apply grade to all clips") +
+      action("neutral", "Reset grade");
+    s =
+      '<canvas class="monitor" id="histogram" width="256" height="96"></canvas><small>RGB histogram · base track</small>' +
+      s;
+  }
+  if (tab === "Audio") {
+    const params = (state.mix ??= { master: 1 });
+    s +=
+      "<h3>Master mix</h3>" +
+      [
+        ["master", "Output", 0, 2, 0.01],
+        ["balance", "Stereo balance", -1, 1, 0.01],
+        ["bass", "Bass (dB)", -12, 12, 1],
+        ["mid", "Mid (dB)", -12, 12, 1],
+        ["treble", "Treble (dB)", -12, 12, 1],
+      ]
+        .map(
+          ([key, label, min, max, step]) =>
+            "<label><output>" +
+            (params[key] ?? 0) +
+            "</output>" +
+            label +
+            '<input type="range" data-mix="' +
+            key +
+            '" min="' +
+            min +
+            '" max="' +
+            max +
+            '" step="' +
+            step +
+            '" value="' +
+            (params[key] ?? 0) +
+            '"></label>',
+        )
+        .join("") +
+      action("resetMix", "Reset mix");
   }
   html("panel", s);
+  if ($("histogram")) scope($("histogram"), canvas);
+  if ($("wave")) {
+    waveform($("wave"), m);
+    on("wave", (e) =>
+      seek(
+        m.delay +
+          Math.max(
+            0,
+            (e.offsetX / $("wave").clientWidth) * m.seconds - m.offset,
+          ),
+      ),
+    );
+  }
+  document.querySelectorAll("[data-mix]").forEach((el) => {
+    let editing = false;
+    el.oninput = () => {
+      if (!editing) remember();
+      editing = true;
+      state.mix[el.dataset.mix] = +el.value;
+      el.previousElementSibling.textContent = el.value;
+      mix?.update(state.mix);
+      $("undo").disabled = false;
+      $("redo").disabled = true;
+    };
+    el.onchange = () => (editing = false);
+  });
+
+  if (tab === "Text") captionTools();
   const bind = (id, f) => {
     if ($(id)) on(id, f);
   };
@@ -828,6 +1340,56 @@ function panel() {
   bind("deleteText", () => change(() => state.texts.splice(textIndex, 1)));
   bind("clearMusic", () => change(() => (state.music = null)));
   bind("analyze", analyze);
+  bind("resetMix", () => change(() => (state.mix = { master: 1 })));
+  bind("scanAudio", async () => {
+    stop();
+    const s = src(m);
+    try {
+      if (s.length > 1200) throw Error("Choose a track under 20 minutes");
+      $("scanAudio").disabled = true;
+      $("scanAudio").textContent = "Analyzing…";
+      const decoder = new OfflineAudioContext(1, 1, 22050);
+      const buffer = await decoder.decodeAudioData(await s.file.arrayBuffer());
+      const results = inspectAudio(buffer.getChannelData(0), buffer.sampleRate);
+      if (m === state.music)
+        change(() => Object.assign(m, results, { seconds: buffer.duration }));
+    } catch (e) {
+      toast("Cannot analyze track · " + e.message);
+      panel();
+    }
+  });
+  bind("beatCut", () =>
+    change(() => {
+      let count = 0;
+      for (const b of m.beats) {
+        const time = b - m.offset + m.delay;
+        if (b >= m.offset && time < end() && split(state.clips, time)) count++;
+        if (count === 200) break;
+      }
+      toast(count + " cuts added");
+    }),
+  );
+  const neutral = {
+    brightness: 100,
+    contrast: 100,
+    saturate: 100,
+    hue: 0,
+    blur: 0,
+    sepia: 0,
+    exposure: 0,
+    warmth: 0,
+    shadows: 0,
+    highlights: 0,
+    vignette: 0,
+  };
+  bind("neutral", () => change(() => Object.assign(c, neutral)));
+  bind("copyGrade", () =>
+    change(() => {
+      for (const item of state.clips)
+        for (const k in neutral) item[k] = c[k] ?? neutral[k];
+    }),
+  );
+
   document
     .querySelectorAll("[data-id]")
     .forEach((el) => (el.onclick = () => add(el.dataset.id)));
@@ -992,7 +1554,9 @@ on("save", async () => {
   stop();
   try {
     const ids = new Set(
-      [...state.clips, state.music].filter(Boolean).map((c) => c.id),
+      [...state.clips, ...layers(), state.music]
+        .filter(Boolean)
+        .map((c) => c.id),
     );
     const files = [...ids]
       .filter((id) => id !== "demo")
@@ -1074,6 +1638,19 @@ async function deliver(blob, name) {
     a.click();
   }
 }
+on("still", () => {
+  stop();
+  draw();
+  canvas.toBlob(
+    (blob) =>
+      blob
+        ? deliver(blob, "frame-" + Math.round(t * 1000) + ".png").catch((e) =>
+            toast(e.message),
+          )
+        : toast("Unable to save frame"),
+    "image/png",
+  );
+});
 on("export", () => {
   if (!end()) return toast("Add a clip first");
   const formats = [
@@ -1086,7 +1663,7 @@ on("export", () => {
     return toast("Video recording is unavailable in this browser");
   modal(
     "Export video",
-    '<label>Resolution<select id="size"><option value="720">720p</option><option value="1080">1080p</option><option value="480">480p</option></select></label><label>Format<select id="format">' +
+    '<label>Resolution<select id="size"><option value="720">720p</option><option value="1080">1080p</option><option value="480">480p</option><option value="2160">2160p</option></select></label><label>Format<select id="format">' +
       [...new Set(formats.map((f) => f.split(";")[0]))]
         .map(
           (f) =>
@@ -1097,7 +1674,7 @@ on("export", () => {
             "</option>",
         )
         .join("") +
-      "</select></label><p>30 fps target · " +
+      "</select></label><label>Target frame rate<select id=fps><option>30</option><option>24</option><option>25</option><option>50</option><option>60</option></select></label><p>Duration · " +
       clock(end()) +
       " · No watermark<br>Keep this screen active until recording finishes.</p>" +
       action("render", "Start export", "primary"),
@@ -1106,7 +1683,8 @@ on("export", () => {
     let cancelled = false,
       stream;
     try {
-      const size = +$("size").value,
+      const fps = +$("fps").value,
+        size = +$("size").value,
         format = $("format").value;
       modal(
         "Exporting",
@@ -1131,14 +1709,24 @@ on("export", () => {
           new Promise((r) => setTimeout(r, 2500)),
         ]);
       if (cancelled) return;
-      stream = canvas.captureStream(30);
+      stream = canvas.captureStream(fps);
       const hasAudio =
-        state.music || state.clips.some((c) => src(c).type === "video");
+        state.music ||
+        layers().some((l) => !l.hidden && src(l).type !== "image") ||
+        state.clips.some((c) => src(c).type === "video");
       if (hasAudio) stream.addTrack(bus.stream.getAudioTracks()[0].clone());
       const chunks = [];
       recorder = new MediaRecorder(stream, {
-        mimeType: hasAudio ? formats.find((f) => f.startsWith(format)) : format,
-        videoBitsPerSecond: size >= 1080 ? 11000000 : 5500000,
+        mimeType: hasAudio
+          ? formats.find(
+              (f) =>
+                f.startsWith(format) &&
+                (!(size > 720 || fps > 30) || !f.includes("avc1.42001f")),
+            ) || format
+          : format,
+        videoBitsPerSecond:
+          (size >= 2160 ? 36000000 : size >= 1080 ? 11000000 : 5500000) *
+          (fps > 30 ? 1.5 : 1),
       });
       recorder.ondataavailable = (e) => {
         if (e.data.size) chunks.push(e.data);
@@ -1275,3 +1863,116 @@ on("login", account);
 refresh();
 if (!localStorage.getItem("guest") && !(await auth?.getSession())?.data.session)
   account();
+let gesture = null,
+  skipTrackClick = false;
+function beginDrag(e, render, track = false) {
+  if (!e.isPrimary || e.button !== 0 || gesture) return;
+  const node = track ? e.target.closest("[data-layer]") : e.currentTarget;
+  node.setPointerCapture(e.pointerId);
+  gesture = {
+    node,
+    id: e.pointerId,
+    x: e.clientX,
+    y: e.clientY,
+    render,
+    track,
+    changed: false,
+  };
+}
+function moveDrag(e) {
+  if (!gesture || e.pointerId !== gesture.id) return;
+  const dx = e.clientX - gesture.x,
+    dy = e.clientY - gesture.y;
+  if (!gesture.changed) {
+    if (Math.hypot(dx, dy) < 4) return;
+    stop();
+    remember();
+    gesture.changed = true;
+  }
+  gesture.render(dx, dy);
+}
+function finishDrag(e) {
+  if (!gesture || e.pointerId !== gesture.id) return;
+  const { changed, track } = gesture;
+  gesture = null;
+  if (!changed) return;
+  if (track) {
+    skipTrackClick = true;
+    setTimeout(() => (skipTrackClick = false), 250);
+  }
+  timeline();
+  panel();
+  paint(true);
+}
+for (const node of [canvas, $("tracks")]) {
+  node.onpointermove = moveDrag;
+  node.onpointerup =
+    node.onpointercancel =
+    node.onlostpointercapture =
+      finishDrag;
+}
+canvas.onpointerdown = (e) => {
+  const layer = tab === "Layers" ? layers()[layerIndex] : null;
+  const item = layer || (tab === "Text" ? state.texts[textIndex] : null);
+  if (
+    !item ||
+    item.hidden ||
+    t < item.start ||
+    t > (layer ? layer.start + layer.length : item.end) ||
+    (layer && src(layer).type === "audio")
+  )
+    return;
+  const rect = canvas.getBoundingClientRect(),
+    time = t - item.start,
+    { x, y } = layer ? pose(layer, time) : item;
+  beginDrag(e, (dx, dy) => {
+    const coord = (v) =>
+      clamp(Math.abs(v - 50) < 1 ? 50 : Math.round(v), 0, 100);
+    const patch = {
+      x: coord(x + (dx * 100) / rect.width),
+      y: coord(y + (dy * 100) / rect.height),
+    };
+    if (layer?.keys.length) keyAt(layer, time, patch);
+    else Object.assign(item, patch);
+    draw();
+  });
+};
+$("tracks").onpointerdown = (e) => {
+  skipTrackClick = false;
+  const el = e.target.closest("[data-layer]");
+  if (!el) return;
+  const i = Number(el.dataset.layer),
+    l = i === -1 ? state.music : i < -1 ? layers()[-2 - i] : state.texts[i];
+  const k = i === -1 ? "delay" : "start",
+    from = l[k],
+    span = i >= 0 ? l.end - l.start : 0;
+  const width = $("strip").clientWidth,
+    d = end();
+  const cuts = [0, t];
+  let sum = 0;
+  for (const c of state.clips) {
+    sum += duration(c);
+    cuts.push(sum);
+  }
+  if (state.music?.beats)
+    for (const b of state.music.beats)
+      if (b >= state.music.offset)
+        cuts.push(b + state.music.delay - state.music.offset);
+  beginDrag(
+    e,
+    (dx) => {
+      let start = from + (dx * d) / width;
+      const nearest = cuts.reduce((a, b) =>
+        Math.abs(b - start) < Math.abs(a - start) ? b : a,
+      );
+      if ((Math.abs(nearest - start) * width) / d < 6) start = nearest;
+      start = clamp(start, 0, Math.max(0, d - Math.max(span, 0.05)));
+      l[k] = start;
+      if (i >= 0) l.end = start + span;
+      t = start;
+      el.style.left = (start * 100) / d + "%";
+      paint(true);
+    },
+    true,
+  );
+};

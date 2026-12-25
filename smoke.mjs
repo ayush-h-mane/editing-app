@@ -14,7 +14,7 @@ try {
     viewport: { width: 1280, height: 780 },
     serviceWorkers: "block",
   });
-  p.setDefaultTimeout(60000);
+  p.setDefaultTimeout(18000);
   p.on("pageerror", console.error);
   p.on("console", (m) => {
     if (["warning", "error"].includes(m.type()))
@@ -37,6 +37,64 @@ try {
   await click("Text");
   await click("addText");
   await p.locator("textarea").fill("Test");
+  await click("back");
+  await click("Layers");
+  await p.setInputFiles("#overlay", "public/icon192.png");
+  const rect = await p.locator("#canvas").boundingBox();
+  await p.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(rect.x + rect.width * 0.61, rect.y + rect.height / 2, {
+    steps: 4,
+  });
+  await p.mouse.up();
+  assert.equal(await p.locator("[data-control=x]").inputValue(), "61");
+  await click("setKey");
+  await p.locator("#localTime").press("End");
+  await p.locator("[data-control=x]").press("ArrowRight");
+  assert.equal(await p.locator("[data-jump]").count(), 2);
+  await p.selectOption("[data-setting=mask]", "Circle");
+  await click("Text");
+  await p.setInputFiles("#captions", {
+    name: "sample.vtt",
+    mimeType: "text/vtt",
+    buffer: Buffer.from("WEBVTT\n\n00:00.000 --> 00:01.500\nCaption"),
+  });
+  await p.waitForSelector('[data-text="1"]');
+  const subtitleDownload = p.waitForEvent("download");
+  await click("srt");
+  assert.equal((await subtitleDownload).suggestedFilename(), "captions.srt");
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  const wav = Buffer.alloc(32044);
+  wav.write("RIFF");
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(32000, 40);
+  for (let n = 4000; n < 4200; n++)
+    wav.writeInt16LE(n % 2 ? 15000 : -15000, 44 + n * 2);
+  await p.setInputFiles("#file", {
+    name: "transient.wav",
+    mimeType: "audio/wav",
+    buffer: wav,
+  });
+  await click("Audio");
+  await click("scanAudio");
+  await p.waitForSelector("#wave");
+  await p.locator("[data-mix=bass]").press("ArrowRight");
+  await click("Color");
+  await p.locator("[data-key=warmth]").press("ArrowRight");
+  await click("copyGrade");
+  const still = p.waitForEvent("download");
+  await click("still");
+  assert((await still).suggestedFilename().endsWith(".png"));
   await click("save");
   await click("undo");
   await click("redo");
@@ -70,17 +128,47 @@ try {
   await p.waitForSelector("#apply", { timeout: 35000 });
   console.log(await p.innerText("dialog"));
   await click("apply");
+  await click("Layers");
+  await p.setInputFiles("#overlay", {
+    name: "top.webm",
+    mimeType: "video/webm",
+    buffer: await data.readFile(file),
+  });
+  await p.waitForSelector('[data-pick="1"]');
+  await click("export");
+  await p.selectOption("#fps", "24");
+  await click("render");
+  await p.waitForSelector("#download", { timeout: 15000 });
+  console.log(await p.innerText("dialog"));
+  const mp4 = p.waitForEvent("download");
+  await click("download");
+  const out = await mp4;
+  assert(out.suggestedFilename().endsWith(".mp4"));
+  await click("close");
+  await click("Media");
+  await p.setInputFiles("#file", {
+    name: "roundtrip.mp4",
+    mimeType: "video/mp4",
+    buffer: await data.readFile(await out.path()),
+  });
+  await p.waitForFunction(() =>
+    document.querySelector(".video")?.textContent.includes("roundtrip.mp4"),
+  );
   await click("load");
   await click("draft0");
   await p.waitForSelector("dialog:not([open])", { state: "attached" });
   await p.setViewportSize({ width: 390, height: 844 });
   if (await p.locator("#fold").isVisible()) await click("fold");
+  assert.equal(await p.locator(".overlayTrack").count(), 1);
+  await click("Layers");
+  assert.equal(await p.locator("[data-jump]").count(), 2);
   await click("Color");
   await p.click('[data-look="2"]');
   await click("fold");
   assert(
     await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   );
+  assert.deepEqual(errors, []);
   console.log("mobile layout and draft reload ok");
 } catch (e) {
   console.error(e);
