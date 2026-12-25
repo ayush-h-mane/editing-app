@@ -23,9 +23,17 @@ Use Node 22.12+ with npm. Run `npm ci`, then `npm run dev`. Open the local URL p
 
 Run `npm run android` and open the android directory in Android Studio. For a local debug APK use JDK 21, SDK 35, then run `./gradlew assembleDebug` inside android. Output is app/build/outputs/apk/debug/app-debug.apk. Release builds require your own signing setup. For iOS on macOS, install CocoaPods and Xcode, run `npm run ios`, open ios/App/App.xcworkspace and configure signing. Mobile exports use a temporary app cache file and the system share sheet. Test target devices for codec support before distribution.
 
-## Optional authentication
+## Cloud sign-in in 1.3
 
-Copy .env.example to .env.local and supply a Supabase project URL and browser publishable key. Never use a secret or service role key. Enable email OTP with the token in the email template, configure a phone SMS provider, and configure Google and Apple OAuth with their developer credentials in Supabase. Allow your web origins in redirect settings. Rebuild after changing variables. Native shells use email/phone codes. Social redirects are web-only. Configuring this optional cloud mode replaces local profile login. Cloud sessions use the shared guest draft store and do not sync drafts or isolate them by cloud user. Avoid shared devices in this mode.
+The shipped builds use device accounts. No production OAuth, Apple developer or SMS credentials are bundled. To enable the optional Supabase project, set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY from that project in .env.local or in the build environment. Only a browser publishable key belongs in these variables. Do not put service role keys, SMS tokens or provider secrets in the app.
+
+1. In Supabase Auth, allow the exact HTTPS site root including its trailing slash and the native redirect `studio.spliceleaf.editor://auth/callback`. Include the development origin only in a development project. Keep signups enabled for first-time login.
+2. Configure Google OAuth using a web client and Sign in with Apple using the Apple Services ID and developer credentials in the provider dashboards and Supabase. Register the callback shown in each Supabase provider panel with that provider. The provider returns to Supabase, which then redirects to the site or native scheme. Rotate Apple secrets before expiry.
+3. Enable the phone provider, configure an SMS gateway and delivery regions, and set abuse and spend limits before launch. Configure the email OTP template to include the numeric token. Test with provider test numbers before sending real SMS.
+4. Rebuild the site and sync native shells after changing configuration. Native sign-in opens the system browser and exchanges the returned code with PKCE. Only the expected scheme, host and path are handled. For production, prefer verified app links on a domain you control.
+5. Use the same origin to return to local drafts. The configured cloud mode separates draft lists by authenticated user ID on this device. It does not upload drafts, encrypt the cloud-mode draft files or migrate guest/device drafts. Sign out before switching users. This interface separation does not protect local data against someone with access to browser storage.
+
+Run `node provider-smoke.mjs` with Chrome installed for the simulated OAuth and SMS flow. It uses synthetic responses and does not contact a live identity provider. Run the iOS simulator workflow manually in GitHub Actions to compile and test WebKit startup, guest access, title creation, duplicate and undo. The simulator archive is for a Mac running Xcode. App Store or physical device distribution requires Apple signing and provisioning.
 
 ## Editing in 1.1
 
