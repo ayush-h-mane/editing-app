@@ -15,6 +15,7 @@
     "@capacitor/filesystem": "^7.1.9",
     "@capacitor/ios": "^7.6.11",
     "@capacitor/share": "^7.0.4",
+    "@huggingface/transformers": "^3.8.1",
     "@mediapipe/tasks-vision": "^1.5.0",
     "@supabase/supabase-js": "^2.121.0",
     "lucide": "^1.96.0"
@@ -33,6 +34,12 @@
     },
     "@capacitor/cli": {
       "tar": "8.2.1"
+    },
+    "onnxruntime-node": {
+      "tar": "8.2.1"
+    },
+    "@huggingface/transformers": {
+      "sharp": "0.35.5"
     }
   }
 }

@@ -1,6 +1,14 @@
 # Spliceleaf
 
-A local-first video editor built with Vite, Canvas, Web Audio, MediaRecorder, MediaPipe and Capacitor. This is a prototype. Drafts and imported media live in the current browser or app profile, shared between guest and signed-in sessions on that device.
+A local-first video editor built with Vite, Canvas, Web Audio, MediaRecorder, MediaPipe and Capacitor. This is a prototype. Drafts and imported media live on the device. The default mode supports encrypted local profiles and a separate guest workspace.
+
+## New in 1.2
+
+- **Device profiles** — Use Create account with an email address and a password of 12 or more characters. Email is a local identifier and is not verified. Local profile draft names, timeline data and imported files are encrypted using Web Crypto AES-GCM with a PBKDF2-derived key. Sign out to clear the open session. Guest drafts remain separate and unencrypted. Clearing site data, uninstalling the app or losing your password can permanently lose local drafts. A different origin or port has different storage.
+- **Auto captions** — Under Text choose Video for the trimmed base sequence or Audio for the background track. Auto captions uses the bundled English Whisper Tiny model in a worker. Review the result, especially names, noise and silence. Running it again replaces generated captions, including manual edits to those cues. Export SRT first to keep an earlier version. Audio decoding depends on Web Audio codec support and memory. Use shorter clips on phones.
+- **Motion tracking** — Select a photo or video overlay in Layers, position the playhead over base video and choose Track motion. Tap a high-detail feature. Tracking follows a small color patch at ten samples per second up to 30 seconds, the layer end or the next cut. The layer center follows that point. Cut away or correct keys if the subject rotates, changes scale, moves quickly or becomes occluded. Undo restores the previous keys.
+- **Nodes** — Source contains the graded footage and overlays. Add nodes, route input A to any earlier output and combine branches with Merge using A as background and B as foreground. Select the final output. Bypass or remove individual nodes without changing the source. Titles and captions render last. Each active node may allocate a full-resolution canvas. Keep chains short for large exports.
+- **Tests** — Run npm test and npm run build. With Chrome installed, run node smoke.mjs and node studio.mjs. To include speech recognition, pass the latter a short English WAV file saying “Welcome to the video editing studio.” The tests use disposable browser profiles. The model is included in the site and mobile builds, which increases initial download and offline cache size.
 
 ## Run
 
@@ -17,7 +25,7 @@ Run `npm run android` and open the android directory in Android Studio. For a lo
 
 ## Optional authentication
 
-Copy .env.example to .env.local and supply a Supabase project URL and browser publishable key. Never use a secret or service role key. Enable email OTP with the token in the email template, configure a phone SMS provider, and configure Google and Apple OAuth with their developer credentials in Supabase. Allow your web origins in redirect settings. Rebuild after changing variables. Native shells use email/phone codes. Social redirects are web-only. Without configuration only guest mode works. Authentication does not synchronize drafts or isolate local storage.
+Copy .env.example to .env.local and supply a Supabase project URL and browser publishable key. Never use a secret or service role key. Enable email OTP with the token in the email template, configure a phone SMS provider, and configure Google and Apple OAuth with their developer credentials in Supabase. Allow your web origins in redirect settings. Rebuild after changing variables. Native shells use email/phone codes. Social redirects are web-only. Configuring this optional cloud mode replaces local profile login. Cloud sessions use the shared guest draft store and do not sync drafts or isolate them by cloud user. Avoid shared devices in this mode.
 
 ## Editing in 1.1
 
@@ -35,8 +43,10 @@ Drafts preserve layer settings, embedded source files, titles and mix settings. 
 
 The base track supports stacked visual, audio and text layers. AI Cut samples up to 120 frames per imported clip, ranks faces, brightness, detail and motion, and suggests non-overlapping segments in source order. It uses a motion and lighting fallback when face detection cannot load. Suggestions are heuristic. Applying a cut resets speed and adds short fades. Review titles and music timing after cuts.
 
-Export records canvas and audio in real time. MP4 and WebM depend on platform support. Keep the screen awake. Hardware and decoding speed affect frame rate, sync and transitions. Longer renders require enough RAM to hold the recording. This is not a frame-accurate offline renderer. No branding is drawn onto exported video. Effects using Canvas filters require a compatible WebView. Cloud backup, automatic transcription, motion tracking, node-based compositing, RAW workflows and professional color management are outside this release.
+Export records canvas and audio in real time. MP4 and WebM depend on platform support. Keep the screen awake. Hardware and decoding speed affect frame rate, sync and transitions. Longer renders require enough RAM to hold the recording. This is not a frame-accurate offline renderer. No branding is drawn onto exported video. Effects using Canvas filters require a compatible WebView. Cloud backup, general 3D tracking, RAW workflows and professional color management are outside this release.
 
 ## Components
+
+English captions use [Xenova Whisper Tiny English](https://huggingface.co/Xenova/whisper-tiny.en/tree/79fb389fc764e7c395bd330e9531d9d32ada7049) via Transformers.js and ONNX Runtime Web. The Whisper license is in public/speech/LICENSE.txt.
 
 The bundled [BlazeFace short range model](https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite) is used with Google MediaPipe Tasks Vision. See the package LICENSE and NOTICE files. Launcher icons derive from Lucide Leaf. The demo uses original procedural graphics. Use media you have permission to edit.

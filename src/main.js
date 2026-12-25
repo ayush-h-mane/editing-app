@@ -1,3 +1,6 @@
+import { Workflow } from "lucide";
+import { vault, signedIn, login } from "./vault.js";
+import { match, processFrame, cueList } from "./studio.js";
 import { scope, grade, inspectAudio, waveform, mixer } from "./finish.js";
 let mix;
 import { Layers } from "lucide";
@@ -72,6 +75,7 @@ const tabs = {
   Media: Film,
   Clip: SlidersHorizontal,
   Layers,
+  Nodes: Workflow,
   Text: Type,
   Audio: Music,
   Color: Palette,
@@ -293,7 +297,7 @@ const scenic = Object.assign(document.createElement("canvas"), {
     height: 720,
   }),
   landscape = scenic.getContext("2d");
-function draw() {
+function draw(baseOnly = false) {
   const w = canvas.width,
     h = canvas.height,
     pos = position(state.clips, t);
@@ -307,14 +311,15 @@ function draw() {
     zoom = Math.max(0.01, (c.scale + c.push * factor) / 100);
   g.save();
   const progress = clamp(offset / Math.min(0.6, duration(c)), 0, 1);
-  if (c.entry === "Wipe" || c.entry === "Iris") {
+  if (baseOnly !== true && (c.entry === "Wipe" || c.entry === "Iris")) {
     g.beginPath();
-    if (c.entry === "Wipe") g.rect(0, 0, w * progress, h);
+    if (baseOnly !== true && c.entry === "Wipe") g.rect(0, 0, w * progress, h);
     else g.arc(w / 2, h / 2, (Math.hypot(w, h) * progress) / 2, 0, Math.PI * 2);
     g.clip();
   }
-  if (c.entry === "Slide") g.translate(-w * (1 - progress) ** 3, 0);
-  if (c.entry === "Spin") {
+  if (baseOnly !== true && c.entry === "Slide")
+    g.translate(-w * (1 - progress) ** 3, 0);
+  if (baseOnly !== true && c.entry === "Spin") {
     g.translate(w / 2, h / 2);
     g.rotate((1 - progress) ** 2 * Math.PI);
     g.scale(0.2 + 0.8 * progress, 0.2 + 0.8 * progress);
@@ -337,7 +342,7 @@ function draw() {
     "px) sepia(" +
     c.sepia +
     "%)";
-  if (c.fade)
+  if (c.fade && baseOnly !== true)
     g.globalAlpha = clamp(
       Math.min(offset, duration(c) - offset) / c.fade,
       0,
@@ -355,6 +360,7 @@ function draw() {
   }
   g.restore();
   grade(g, c);
+  if (baseOnly === true) return;
   if ($("histogram") && !recorder) scope($("histogram"), canvas);
   for (const layer of layers()) {
     const local = t - layer.start,
@@ -367,6 +373,7 @@ function draw() {
     )
       composite(g, layer, s.element, local);
   }
+  processFrame(g, state.nodes, state.output);
   for (const l of state.texts)
     if (t >= l.start && t <= l.end) {
       g.save();
@@ -919,7 +926,10 @@ function layerPanel() {
       view += range("offset", "Source in (s)", 0, s.length - 0.08, 0.01);
     view += action("dropLayer", "Remove layer");
   }
+  if (l && src(l).type !== "audio")
+    view = action("trackMotion", "Track motion", "primary") + view;
   html("panel", view);
+  if ($("trackMotion")) on("trackMotion", () => trackLayer(l));
   $("overlay").onchange = async (e) => {
     if (!end()) return toast("Add a base clip in Media");
     stop();
@@ -1022,6 +1032,7 @@ function layerPanel() {
   });
 }
 function captionTools() {
+  on("autoCaption", autoCaption);
   $("captions").onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -1051,6 +1062,7 @@ function panel() {
   canvas.classList.toggle("moveable", tab === "Layers" || tab === "Text");
   $("section").textContent = tab;
   Object.keys(tabs).forEach((k) => $(k).classList.toggle("active", k === tab));
+  if (tab === "Nodes") return graphPanel();
   if (tab === "Layers") return layerPanel();
   const range = (key, label, min, max, step = 1) =>
     '<label><output id="val' +
@@ -1126,6 +1138,8 @@ function panel() {
     target = l;
     s =
       action("addText", "＋ Add title", "primary") +
+      '<label>Speech source<select id="speechSource"><option>Video</option><option>Audio</option></select></label>' +
+      action("autoCaption", "Auto captions · English") +
       '<label class="file">Import SRT / VTT<input type="file" id="captions" hidden accept=".srt,.vtt"></label>' +
       action("srt", "Export text as SRT") +
       (l
@@ -1533,19 +1547,24 @@ async function analyze() {
 }
 
 const db = new Promise((resolve, reject) => {
-  const req = indexedDB.open("spliceleaf", 1);
-  req.onupgradeneeded = () => req.result.createObjectStore("drafts");
+  const req = indexedDB.open("spliceleaf", 2);
+  req.onupgradeneeded = () => {
+    for (const name of ["drafts", "profiles", "private", "names"])
+      if (!req.result.objectStoreNames.contains(name))
+        req.result.createObjectStore(name);
+  };
   req.onsuccess = () => resolve(req.result);
   req.onerror = () => reject(req.error);
 });
-async function store(method, ...args) {
+const store = (method, ...args) => vault(request, method, ...args);
+async function request(table, method, ...args) {
   const database = await db;
   return new Promise((resolve, reject) => {
     const tx = database.transaction(
-        "drafts",
-        method === "put" ? "readwrite" : "readonly",
+        table,
+        ["put", "add"].includes(method) ? "readwrite" : "readonly",
       ),
-      request = tx.objectStore("drafts")[method](...args);
+      request = tx.objectStore(table)[method](...args);
     tx.oncomplete = () => resolve(request.result);
     tx.onabort = () => reject(tx.error);
   });
@@ -1788,7 +1807,426 @@ const auth =
   url && key
     ? (await import("@supabase/supabase-js")).createClient(url, key).auth
     : null;
+function graphPanel() {
+  const nodes = (state.nodes ??= []);
+  const opts = (items, v) =>
+    items
+      .map(
+        (k) => "<option " + (k === v ? "selected" : "") + ">" + k + "</option>",
+      )
+      .join("");
+  const inputs = ["Source"];
+  const types = [
+    "Blur",
+    "Mono",
+    "Invert",
+    "Contrast",
+    "Hue",
+    "Mirror",
+    "Zoom",
+    "Merge",
+  ];
+  let view =
+    '<small>Source combines the base and overlays. Titles render after the selected output.</small><div class="node">Source</div>';
+  nodes.forEach((n, i) => {
+    view +=
+      '<div class="node"><b>' +
+      n.id +
+      " · " +
+      n.type +
+      '</b><label>Input A<select data-route="a" data-n="' +
+      i +
+      '">' +
+      opts(inputs, n.a) +
+      "</select></label>" +
+      (n.type === "Merge"
+        ? '<label>Input B<select data-route="b" data-n="' +
+          i +
+          '">' +
+          opts(inputs, n.b) +
+          '</select></label><label>Blend<select data-route="blend" data-n="' +
+          i +
+          '">' +
+          opts(
+            [
+              "source-over",
+              "screen",
+              "multiply",
+              "overlay",
+              "difference",
+              "lighten",
+            ],
+            n.blend,
+          ) +
+          "</select></label>"
+        : "") +
+      (n.type === "Mirror"
+        ? ""
+        : '<label>Amount<input data-amount="' +
+          i +
+          '" type="range" value="' +
+          n.value +
+          '"></label>') +
+      '<div class="grid"><button data-toggle="' +
+      i +
+      '">' +
+      (n.disabled ? "Enable" : "Bypass") +
+      '</button><button data-delete="' +
+      i +
+      '">Remove</button></div></div>';
+    inputs.push(n.id);
+  });
+  html(
+    "panel",
+    view +
+      '<label>Output<select id="output">' +
+      opts(inputs, state.output) +
+      '</select></label><div class="grid"><select id="kind">' +
+      opts(types) +
+      "</select>" +
+      action("plusNode", "Add node", "primary") +
+      "</div>",
+  );
+  on("plusNode", () =>
+    change(() => {
+      const type = $("kind").value,
+        id = "N" + (1 + Math.max(0, ...nodes.map((n) => +n.id.slice(1))));
+      const prev = state.output || "Source";
+      nodes.push({
+        id,
+        type,
+        a: type === "Merge" ? "Source" : prev,
+        b: prev,
+        blend: "source-over",
+        value: 50,
+      });
+      state.output = id;
+    }),
+  );
+  $("output").onchange = (e) => change(() => (state.output = e.target.value));
+  for (const el of document.querySelectorAll("[data-route]"))
+    el.onchange = () =>
+      change(() => (nodes[el.dataset.n][el.dataset.route] = el.value));
+  for (const el of document.querySelectorAll("[data-amount]")) {
+    let started = false;
+    el.oninput = () => {
+      if (!started) {
+        stop();
+        remember();
+        started = true;
+      }
+      nodes[el.dataset.amount].value = +el.value;
+      draw();
+    };
+    el.onchange = () => {
+      started = false;
+      timeline();
+    };
+  }
+  for (const el of document.querySelectorAll("[data-toggle]"))
+    el.onclick = () =>
+      change(() => {
+        const n = nodes[el.dataset.toggle];
+        n.disabled = !n.disabled;
+      });
+  for (const el of document.querySelectorAll("[data-delete]"))
+    el.onclick = () =>
+      change(() => {
+        const [old] = nodes.splice(+el.dataset.delete, 1);
+        for (const n of nodes)
+          for (const k of ["a", "b"]) if (n[k] === old.id) n[k] = old.a;
+        if (state.output === old.id) state.output = old.a;
+      });
+}
+async function autoCaption() {
+  const useMusic = $("speechSource").value === "Audio";
+  const items = useMusic
+    ? state.music
+      ? [
+          {
+            file: src(state.music).file,
+            start: state.music.delay,
+            offset: state.music.offset,
+            length: Math.min(
+              src(state.music).length - state.music.offset,
+              end() - state.music.delay,
+            ),
+            speed: 1,
+          },
+        ]
+      : []
+    : state.clips.flatMap((c, i) =>
+        src(c).type === "video"
+          ? [
+              {
+                file: src(c).file,
+                start: at(i),
+                offset: c.start,
+                length: c.end - c.start,
+                speed: c.speed,
+              },
+            ]
+          : [],
+      );
+  if (!items.length)
+    return toast("Import a video or select a background audio track.");
+  modal(
+    "Auto captions",
+    "<progress></progress>" + action("cancel", "Cancel"),
+    false,
+  );
+  let worker,
+    cancelled = false;
+  const finish = () => {
+    cancelled = true;
+    worker?.terminate();
+    box.close();
+  };
+  on("cancel", finish);
+  try {
+    const jobs = [];
+    for (const [i, c] of items.entries()) {
+      $("status").textContent =
+        "Decoding audio " + (i + 1) + " / " + items.length;
+      const decoder = new OfflineAudioContext(1, 1, 16000);
+      const audio = await decoder.decodeAudioData(await c.file.arrayBuffer());
+      if (cancelled) return;
+      const start = Math.round(c.offset * 16000),
+        len = Math.round(c.length * 16000);
+      const samples = new Float32Array(len);
+      for (let k = 0; k < audio.numberOfChannels; k++) {
+        const part = audio.getChannelData(k).subarray(start, start + len);
+        for (let j = 0; j < part.length; j++)
+          samples[j] += part[j] / audio.numberOfChannels;
+      }
+      if (samples.some((x) => Math.abs(x) > 0.004))
+        jobs.push({ ...c, file: undefined, samples });
+    }
+    if (!jobs.length) throw Error("No audible sound detected");
+    $("status").textContent = "Loading English speech recognition…";
+    worker = new Worker(new URL("./transcribe.js", import.meta.url), {
+      type: "module",
+    });
+    const cues = [];
+    worker.onerror = (e) => {
+      finish();
+      toast(e.message || "Could not start speech recognition");
+    };
+    worker.onmessage = ({ data }) => {
+      if (cancelled) return;
+      if (data.error) {
+        finish();
+        toast(data.error);
+        return;
+      }
+      if (data.progress)
+        $("status").textContent =
+          "Transcribing " + data.progress + " / " + jobs.length;
+      if (data.chunks) cues.push(...cueList(data.chunks, jobs[data.i]));
+      if (data.done) {
+        finish();
+        if (!cues.length) return toast("No speech recognized");
+        change(() => {
+          state.texts = state.texts.filter((l) => !l.auto);
+          textIndex = state.texts.length;
+          state.texts.push(...cues);
+          t = cues[0].start;
+        });
+        toast(cues.length + " English captions generated");
+      }
+    };
+    worker.postMessage(
+      jobs,
+      jobs.map((j) => j.samples.buffer),
+    );
+  } catch (e) {
+    if (!cancelled) {
+      finish();
+      toast(e.message);
+    }
+  }
+}
+async function trackLayer(l) {
+  const start = Math.max(t, l.start),
+    pos = position(state.clips, start);
+  if (!pos || src(pos.c).type !== "video" || l.start + l.length - start < 0.1)
+    return toast("Place the playhead where this layer overlaps a video.");
+  const limit = Math.min(l.length + l.start, at(pos.i + 1), start + 30);
+  modal(
+    "Track motion",
+    '<p>Tap a detailed point to attach the layer center. This replaces position keys in the tracked range, up to 30 seconds or the next cut.</p><canvas id="target"></canvas><p id="report"></p>' +
+      action("stopTrack", "Cancel"),
+    false,
+  );
+  let cancelled = false;
+  const done = () => {
+    cancelled = true;
+    box.close();
+    paint(true);
+  };
+  on("stopTrack", done);
+  const thumb = $("target"),
+    w = (thumb.width = 240),
+    h = (thumb.height = Math.round((w * canvas.height) / canvas.width)),
+    a = thumb.getContext("2d", { willReadFrequently: true });
+  const video = src(pos.c).element;
+  const sample = async (time) => {
+    const seconds = pos.c.start + (time - at(pos.i)) * pos.c.speed;
+    if (video.seeking || Math.abs(video.currentTime - seconds) > 0.001)
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          video.onseeked = null;
+          reject(Error("Video seek timed out"));
+        }, 6000);
+        video.onseeked = () => {
+          clearTimeout(timer);
+          video.onseeked = null;
+          resolve();
+        };
+        video.currentTime = seconds;
+      });
+    if (cancelled) throw Error("Cancelled");
+    const before = t;
+    try {
+      t = time;
+      draw(true);
+      a.drawImage(canvas, 0, 0, w, h);
+    } finally {
+      t = before;
+    }
+    return a.getImageData(0, 0, w, h).data;
+  };
+  try {
+    let prev = await sample(start);
+    thumb.onclick = async (e) => {
+      thumb.onclick = null;
+      let x = clamp(Math.round((e.offsetX * w) / thumb.clientWidth), 7, w - 8),
+        y = clamp(Math.round((e.offsetY * h) / thumb.clientHeight), 7, h - 8);
+      const points = [];
+      try {
+        for (let i = 0; start + i / 10 < limit; i++) {
+          const time = start + i / 10;
+          if (i) {
+            const next = await sample(time),
+              p = match(prev, next, w, h, x, y);
+            if (!p || p.error > 46) break;
+            x = p.x;
+            y = p.y;
+            prev = next;
+          }
+          points.push({
+            time: time - l.start,
+            x: (100 * x) / w,
+            y: (100 * y) / h,
+          });
+          a.strokeStyle = "#bafd65";
+          a.strokeRect(x - 7, y - 7, 14, 14);
+          $("report").textContent = points.length + " samples";
+        }
+        if (points.length < 2)
+          throw Error("Tracking lost. Select a more distinctive point.");
+        const keys = l.keys.filter(
+          (k) => k.time < points[0].time || k.time > points.at(-1).time,
+        );
+        for (const p of points) {
+          const v = pose(l, p.time);
+          keys.push({
+            ...Object.fromEntries(properties.map((k) => [k, v[k]])),
+            ...p,
+          });
+        }
+        done();
+        change(() => {
+          l.keys = keys.sort((a, b) => a.time - b.time);
+          t = start;
+        });
+        toast(points.length + " motion keys added");
+      } catch (e) {
+        if (!cancelled) {
+          done();
+          toast(e.message);
+        }
+      }
+    };
+  } catch (e) {
+    if (!cancelled) {
+      done();
+      toast(e.message);
+    }
+  }
+}
+function localAccount() {
+  if (signedIn()) {
+    modal(
+      "Device profile",
+      "<p>" +
+        esc(signedIn()) +
+        "</p><p>Save any changes before signing out. Unsaved edits will be cleared.</p>" +
+        action("logout", "Sign out"),
+    );
+    on("logout", () => {
+      dirty = false;
+      localStorage.removeItem("guest");
+      location.reload();
+    });
+    return;
+  }
+  modal(
+    "Welcome to Spliceleaf",
+    '<p>Device-only account. Email is your username. Passwords cannot be recovered. Save guest work before switching profiles.</p><form id="access"><label>Email<input type="email" id="identity" autocomplete="username" required></label><label>Password<input type="password" id="password" minlength="12" placeholder="12 characters minimum" required></label>' +
+      action("signIn", "Sign in", "primary") +
+      action("signUp", "Create account") +
+      "</form>" +
+      action("guest", "Continue as guest"),
+  );
+  on("guest", () => {
+    localStorage.setItem("guest", "1");
+    box.close();
+  });
+  $("access").onsubmit = async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    if (form.dataset.busy) return;
+    form.dataset.busy = "1";
+    try {
+      await login(
+        $("identity").value,
+        $("password").value,
+        e.submitter?.id === "signUp",
+        request,
+      );
+      localStorage.removeItem("guest");
+      for (const [id, s] of sources)
+        if (id !== "demo") {
+          URL.revokeObjectURL(s.url);
+          sources.delete(id);
+        }
+      state = {
+        name: "Golden hour",
+        ratio: "16:9",
+        clips: [clip("demo", 12)],
+        texts: [],
+        music: null,
+      };
+      history = [];
+      future = [];
+      dirty = false;
+      index = textIndex = layerIndex = t = 0;
+      tab = "Media";
+      active = null;
+      box.close();
+      html("box", "");
+      refresh();
+      toast("Signed in on this device");
+    } catch (e) {
+      $("status").textContent = e.message;
+      delete form.dataset.busy;
+    }
+  };
+}
+
 async function account() {
+  if (!auth) return localAccount();
   const user = (await auth?.getSession())?.data.session?.user;
   if (user) {
     modal(

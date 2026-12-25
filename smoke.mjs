@@ -129,6 +129,17 @@ try {
   console.log(await p.innerText("dialog"));
   await click("apply");
   await click("Layers");
+  await click("trackMotion");
+  await p.waitForFunction(() => !!document.getElementById("target")?.onclick);
+  const target = await p.locator("#target").boundingBox();
+  await p.mouse.click(
+    target.x + target.width * 0.65,
+    target.y + target.height * 0.51,
+  );
+  await p.waitForSelector("dialog", { state: "hidden", timeout: 30000 });
+  console.log(await p.textContent("#toast"));
+  assert((await p.locator("[data-jump]").count()) > 2);
+  console.log("tracked", await p.locator("[data-jump]").count(), "keys");
   await p.setInputFiles("#overlay", {
     name: "top.webm",
     mimeType: "video/webm",

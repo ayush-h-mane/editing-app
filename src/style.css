@@ -628,3 +628,25 @@ canvas.moveable:active,
 .track {
   overflow: hidden;
 }
+.node {
+  background: #242730;
+  margin: 12px 0;
+  padding: 12px;
+  border-left: 3px solid #bcf46f;
+  border-radius: 8px;
+}
+.node label {
+  margin: 4px 0;
+}
+.node b {
+  font-size: 13px;
+}
+#target {
+  width: 100%;
+  height: auto;
+  max-height: 54vh;
+  cursor: crosshair;
+}
+#access input {
+  width: 100%;
+}

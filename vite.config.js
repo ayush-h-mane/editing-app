@@ -4,7 +4,15 @@ cpSync("node_modules/@mediapipe/tasks-vision/wasm", "public/wasm", {
   recursive: true,
   filter: (p) => !p.includes("mask_tracker"),
 });
+cpSync("node_modules/onnxruntime-web/dist", "public/ort", {
+  recursive: true,
+  filter: (p) =>
+    !p.includes("threaded")
+      ? p.endsWith("dist")
+      : /threaded(\.jsep)?\.(mjs|wasm)$/.test(p),
+});
 export default {
+  worker: { format: "es" },
   plugins: [
     VitePWA({
       manifest: {
@@ -20,8 +28,8 @@ export default {
         })),
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,png,wasm,tflite}"],
-        maximumFileSizeToCacheInBytes: 16000000,
+        globPatterns: ["**/*.{js,css,html,png,wasm,tflite,mjs,onnx,json}"],
+        maximumFileSizeToCacheInBytes: 36000000,
       },
     }),
   ],

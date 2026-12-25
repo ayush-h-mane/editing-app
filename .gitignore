@@ -6,3 +6,4 @@ public/wasm/
 *.apk
 *.log
 .DS_Store
+public/ort/
