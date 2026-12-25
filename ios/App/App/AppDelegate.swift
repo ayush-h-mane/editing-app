@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 import Capacitor
 
 @UIApplicationMain
@@ -8,8 +9,48 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Override point for customization after application launch.
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--studio-test") {
+            runStudioTest(remaining: 40)
+        }
+        #endif
         return true
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private func runStudioTest(remaining: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            guard let view = (self.window?.rootViewController as? CAPBridgeViewController)?.webView else {
+                if remaining > 0 { self.runStudioTest(remaining: remaining - 1) }
+                return
+            }
+            let js = """
+            (() => {
+              const get = id => document.getElementById(id);
+              if (!get('guest') || !get('canvas')?.width) return 'WAIT';
+              get('guest').click();
+              get('Text').click();
+              get('addText').click();
+              if (!document.querySelector('textarea')) return 'FAIL title';
+              get('fold').click();
+              get('copy').click();
+              if (document.querySelectorAll('.clip').length !== 2) return 'FAIL timeline';
+              get('undo').click();
+              if (document.querySelectorAll('.clip').length !== 1) return 'FAIL undo';
+              return 'PASS WebKit editor, guest, titles, duplicate and undo';
+            })()
+            """
+            view.evaluateJavaScript(js) { result, error in
+                let status = result as? String ?? error?.localizedDescription ?? "FAIL missing result"
+                if remaining > 0 && status == "WAIT" {
+                    self.runStudioTest(remaining: remaining - 1)
+                } else {
+                    try? status.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("studio-result"), atomically: true, encoding: .utf8)
+                }
+            }
+        }
+    }
+    #endif
 
     func applicationWillResignActive(_ application: UIApplication) {
         // Sent when the application is about to move from active to inactive state. This can occur for certain types of temporary interruptions (such as an incoming phone call or SMS message) or when the user quits the application and it begins the transition to the background state.

@@ -1,3 +1,6 @@
+import { App } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
+import { cloudLogin, identity } from "./providers.js";
 import { Workflow } from "lucide";
 import { vault, signedIn, login } from "./vault.js";
 import { match, processFrame, cueList } from "./studio.js";
@@ -1547,16 +1550,30 @@ async function analyze() {
 }
 
 const db = new Promise((resolve, reject) => {
-  const req = indexedDB.open("spliceleaf", 2);
+  const req = indexedDB.open("spliceleaf", 3);
   req.onupgradeneeded = () => {
-    for (const name of ["drafts", "profiles", "private", "names"])
+    for (const name of ["drafts", "profiles", "private", "names", "cloud"])
       if (!req.result.objectStoreNames.contains(name))
         req.result.createObjectStore(name);
   };
   req.onsuccess = () => resolve(req.result);
   req.onerror = () => reject(req.error);
 });
-const store = (method, ...args) => vault(request, method, ...args);
+async function store(method, ...args) {
+  if (!cloudUser) return vault(request, method, ...args);
+  const current = (await auth.getSession()).data.session?.user.id;
+  if (current !== cloudUser) throw Error("Sign in again to access drafts.");
+  if (method === "getAllKeys")
+    return (
+      await request(
+        "cloud",
+        method,
+        IDBKeyRange.bound([current], [current, []]),
+      )
+    ).map((k) => k[1]);
+  if (method === "get") return request("cloud", method, [current, args[0]]);
+  return request("cloud", "put", args[0], [current, args[1]]);
+}
 async function request(table, method, ...args) {
   const database = await db;
   return new Promise((resolve, reject) => {
@@ -1805,7 +1822,14 @@ const url = import.meta.env.VITE_SUPABASE_URL,
   key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const auth =
   url && key
-    ? (await import("@supabase/supabase-js")).createClient(url, key).auth
+    ? (await import("@supabase/supabase-js")).createClient(url, key, {
+        auth: {
+          flowType: "pkce",
+          detectSessionInUrl: !native,
+          persistSession: true,
+          autoRefreshToken: true,
+        },
+      }).auth
     : null;
 function graphPanel() {
   const nodes = (state.nodes ??= []);
@@ -2225,78 +2249,130 @@ function localAccount() {
   };
 }
 
+const cloud = auth ? cloudLogin(auth, native, Browser) : null;
+let cloudUser = null;
+function completeLogin() {
+  localStorage.removeItem("guest");
+  dirty = false;
+  location.reload();
+}
 async function account() {
   if (!auth) return localAccount();
-  const user = (await auth?.getSession())?.data.session?.user;
+  const user = (await auth.getSession()).data.session?.user;
   if (user) {
     modal(
-      "Account",
+      "Signed in",
       "<p>" +
-        esc(user.email || user.phone) +
-        "</p>" +
+        esc(user.email || user.phone || "Connected account") +
+        "</p><p>Drafts stay on this device. Save your work before signing out.</p>" +
         action("logout", "Sign out"),
     );
     on("logout", async () => {
-      await auth.signOut();
-      box.close();
-      localStorage.removeItem("guest");
-      account();
+      const { error } = await auth.signOut({ scope: "local" });
+      if (error) $("status").textContent = error.message;
+      else completeLogin();
     });
     return;
   }
   modal(
-    "Welcome to Spliceleaf",
+    "Sign in or sign up",
     logo +
-      "<p>Sign in or create an account. Drafts stay on this device.</p>" +
-      (auth
-        ? (native
-            ? ""
-            : action("google", "Continue with Google") +
-              action("apple", "Continue with Apple")) +
-          '<label>Email or mobile number<input id="identity" placeholder="Email or +country code and number"></label>' +
-          action("send", "Send code", "primary")
-        : "<p>Google, Apple, phone and email sign-in are not configured in this build.</p>") +
-      action("guest", "Continue as guest", auth ? "" : "primary"),
+      "<p>New here? Your first successful sign-in creates your account. Save any guest edits first.</p>" +
+      action("google", "Continue with Google") +
+      action("apple", "Sign in with Apple") +
+      '<label>Phone with country code or email<input id="identity" type="text" autocomplete="username" placeholder="+91… or your@email.com"></label>' +
+      action("send", "Send login code", "primary") +
+      action("guest", "Continue as guest"),
   );
   on("guest", () => {
     localStorage.setItem("guest", "1");
     box.close();
   });
-  if (!auth) return;
+  const run = (id, fn) =>
+    on(id, async () => {
+      const el = $(id),
+        status = $("status");
+      if (dirty) {
+        status.textContent = "Save your draft first to avoid losing edits.";
+        return;
+      }
+      el.disabled = true;
+      status.textContent = "Connecting…";
+      try {
+        await fn();
+        status.textContent = "";
+      } catch (e) {
+        status.textContent = e.message;
+      } finally {
+        el.disabled = false;
+      }
+    });
   for (const provider of ["google", "apple"])
-    if (!native)
-      on(provider, async () => {
-        const { error } = await auth.signInWithOAuth({
-          provider,
-          options: { redirectTo: location.origin },
-        });
-        if (error) $("status").textContent = error.message;
-      });
-  on("send", async () => {
-    const value = $("identity").value.trim(),
-      email = value.includes("@"),
-      data = email ? { email: value } : { phone: value };
-    const { error } = await auth.signInWithOtp(data);
-    if (error) {
-      $("status").textContent = error.message;
-      return;
-    }
+    run(provider, () => cloud.start(provider));
+  run("send", async () => {
+    const data = identity($("identity").value);
+    await cloud.send(data);
     modal(
       "Enter your code",
-      '<label>Verification code<input id="code" inputmode="numeric"></label>' +
-        action("verify", "Verify", "primary"),
+      "<p>Sent to " +
+        esc(data.phone || data.email) +
+        '</p><label>Verification code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label>' +
+        action("verify", "Verify and continue", "primary") +
+        action("resend", "Resend code") +
+        action("another", "Change phone or email"),
     );
-    on("verify", async () => {
-      const { error } = await auth.verifyOtp({
-        ...data,
-        token: $("code").value.trim(),
-        type: email ? "email" : "sms",
-      });
-      if (error) $("status").textContent = error.message;
-      else box.close();
+    on("another", account);
+    const cooldown = () => {
+      const el = $("resend");
+      el.disabled = true;
+      let seconds = 60;
+      const tick = setInterval(() => {
+        if (!el.isConnected || !--seconds) {
+          clearInterval(tick);
+          el.disabled = false;
+          el.textContent = "Resend code";
+        } else el.textContent = "Resend in " + seconds + "s";
+      }, 1000);
+    };
+    cooldown();
+    on("resend", async () => {
+      try {
+        cooldown();
+        await cloud.send(data);
+        $("status").textContent = "Code sent.";
+      } catch (e) {
+        $("status").textContent = e.message;
+      }
+    });
+    run("verify", async () => {
+      await cloud.verify(data, $("code").value);
+      completeLogin();
     });
   });
 }
+if (native && cloud) {
+  const handle = async ({ url }) => {
+    try {
+      if (await cloud.resume(url)) completeLogin();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  await App.addListener("appUrlOpen", handle);
+  const launch = await App.getLaunchUrl();
+  if (launch && !(await auth.getSession()).data.session) await handle(launch);
+  await App.addListener("appStateChange", ({ isActive }) =>
+    isActive ? auth.startAutoRefresh() : auth.stopAutoRefresh(),
+  );
+}
+cloudUser = (await auth?.getSession())?.data.session?.user?.id;
+if (auth)
+  auth.onAuthStateChange((event, session) => {
+    if (event === "SIGNED_OUT" && cloudUser && !dirty) completeLogin();
+    if (session && cloudUser && session.user.id !== cloudUser)
+      location.reload();
+  });
+
 on("login", account);
 refresh();
 if (!localStorage.getItem("guest") && !(await auth?.getSession())?.data.session)
