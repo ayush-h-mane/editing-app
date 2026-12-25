@@ -36,6 +36,7 @@ jobs:
             if test -f "$data/tmp/studio-result"; then break; fi
             sleep 1
           done
+          sleep 12
           xcrun simctl io "$device" screenshot simulator.png
           cat "$data/tmp/studio-result"
           grep -q '^PASS' "$data/tmp/studio-result"

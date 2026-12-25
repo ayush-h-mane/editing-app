@@ -1,0 +1,51 @@
+name: Verify iOS rendering
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Successful iOS simulator workflow run ID
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  render:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Spliceleaf-iOS-simulator
+          run-id: ${{ inputs.build }}
+          github-token: ${{ github.token }}
+      - name: Exercise simulator and verify visible editor
+        run: |
+          set -euo pipefail
+          ditto -x -k Spliceleaf-simulator.zip .
+          device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(d["udid"] for k,v in reversed(list(json.load(sys.stdin)["devices"].items())) if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" App.app
+          xcrun simctl launch "$device" studio.spliceleaf.editor --studio-test
+          data=$(xcrun simctl get_app_container "$device" studio.spliceleaf.editor data)
+          for i in {1..60}; do
+            if test -f "$data/tmp/studio-result"; then break; fi
+            sleep 1
+          done
+          cat "$data/tmp/studio-result"
+          grep -q '^PASS' "$data/tmp/studio-result"
+          for attempt in 1 2 3 4; do
+            sleep 10
+            xcrun simctl io "$device" screenshot editor.png
+            sips -Z 640 editor.png --out preview.png
+            sips -s format bmp preview.png --out image.bmp
+            if python3 -c 'import pathlib; p=pathlib.Path("image.bmp").read_bytes()[128:]; assert sum(v<95 for v in p)>len(p)*.2 and len(set(p))>100'; then exit 0; fi
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-preview
+          path: |
+            editor.png
+            preview.png
+          retention-days: 7
