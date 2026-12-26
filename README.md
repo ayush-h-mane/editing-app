@@ -10,7 +10,7 @@ Choose Balanced, People, Action or Details to change shot ranking. People uses t
 
 **Filters** offers 28 colour treatments. **Effects** offers two independently adjustable slots and 28 treatments including light leaks, mirror, snow and mosaic. **Animate** combines an entrance, continuous movement and an exit. Loop speed controls repeating motion. Ease camera movement smooths the beginning and end of moves such as Ken Burns. Select a clip on the timeline, choose a tile, adjust the slider and optionally apply the current category to every clip. These styles render into video and saved frames. Use None to clear a category.
 
-Run `node moving-smoke.mjs`, `node montage-smoke.mjs`, `node scenes-smoke.mjs` and `node styles-smoke.mjs` after a web build. These use Chrome and Playwright WebKit. The fixtures contain three one-second solid colours and a pair of moving bars with test tones. The moving test checks both marker positions and audio levels in the exported MP4.
+Run `node preset-smoke.mjs`, `node moving-smoke.mjs`, `node moving-smoke.mjs --separate`, `node montage-smoke.mjs`, `node scenes-smoke.mjs` and `node styles-smoke.mjs` after a web build. These use Chrome and Playwright WebKit. The fixtures contain three one-second solid colours and a pair of moving bars with test tones. The moving test checks both marker positions and audio levels in the exported MP4.
 
 ## Optional native Google login
 

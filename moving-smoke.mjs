@@ -27,8 +27,27 @@ try {
     document.querySelector(".video").textContent.includes("moving-bars"),
   );
 
-  await p.locator("#ruler").click();
-  await click("cut");
+  if (process.argv.includes("--separate")) {
+    // Import independent assets and trim to complementary ranges. This
+    // exercises the ordinary two-player path as well as the split-source one.
+    const trim = async (key) => {
+      await click("Clip");
+      await p.locator('[data-key="' + key + '"]').evaluate((el) => {
+        el.value = "2";
+        el.dispatchEvent(new Event("input"));
+        el.dispatchEvent(new Event("change"));
+      });
+    };
+    await trim("end");
+    await p.setInputFiles("#file", "fixtures/moving-bars.mp4");
+    await p.waitForFunction(
+      () => document.querySelectorAll(".clip").length === 2,
+    );
+    await trim("start");
+  } else {
+    await p.locator("#ruler").click();
+    await click("cut");
+  }
   assert.equal(await p.locator(".clip").count(), 2);
   await click("Transitions");
   await p.click('[data-join="1"]');
