@@ -17,9 +17,9 @@ export async function analyze(
   }).getContext("2d", { willReadFrequently: true });
   try {
     detector ??= await FaceDetector.createFromOptions(
-      await FilesetResolver.forVisionTasks("/wasm"),
+      await FilesetResolver.forVisionTasks(import.meta.env.BASE_URL + "wasm"),
       {
-        baseOptions: { modelAssetPath: "/face.tflite" },
+        baseOptions: { modelAssetPath: import.meta.env.BASE_URL + "face.tflite" },
         minDetectionConfidence: 0.52,
       },
     );

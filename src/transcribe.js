@@ -1,11 +1,11 @@
 import { env, pipeline } from "@huggingface/transformers";
 env.allowLocalModels = true;
 env.allowRemoteModels = false;
-env.localModelPath = "/";
+env.localModelPath = import.meta.env.BASE_URL;
 env.useBrowserCache = false;
 Object.assign(env.backends.onnx.wasm, {
   numThreads: 1,
-  wasmPaths: new URL("/ort/", self.location.href).href,
+  wasmPaths: new URL(import.meta.env.BASE_URL + "ort/", self.location.href).href,
 });
 self.onmessage = async ({ data }) => {
   try {

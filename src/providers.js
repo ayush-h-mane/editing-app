@@ -41,7 +41,7 @@ export function cloudLogin(auth, native, browser) {
           provider,
           options: {
             skipBrowserRedirect: true,
-            redirectTo: native ? redirect : location.origin + "/",
+            redirectTo: native ? redirect : location.origin + import.meta.env.BASE_URL,
           },
         }),
       );
