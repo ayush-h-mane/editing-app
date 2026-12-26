@@ -395,6 +395,36 @@ dialog {
   padding: 25px;
   box-shadow: 0 25px 90px #0007;
 }
+#shots {
+  max-height: 35dvh;
+  overflow-y: auto;
+}
+#shots label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  background: #14151b;
+  border-radius: 9px;
+  cursor: pointer;
+}
+#shots img {
+  width: 26%;
+  border-radius: 5px;
+  object-fit: contain;
+}
+#shots label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin: 0;
+  accent-color: var(--lime);
+}
+#shots span {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 dialog::backdrop {
   background: #090a0dc4;
   backdrop-filter: blur(7px);

@@ -4,9 +4,24 @@ import hashlib
 import unittest
 
 from profile import authorize
+from google_ios import configure
 
 
 class ProfileTests(unittest.TestCase):
+    def test_google_callback_preserves_existing_urls(self):
+        web = "web-client.apps.googleusercontent.com"
+        ios = "ios-client.apps.googleusercontent.com"
+        original = {"CFBundleURLTypes": [{"CFBundleURLSchemes": ["studio.spliceleaf.editor"]}]}
+        self.assertIsNone(configure(original, None, web))
+        for invalid in [None, ios, "bad"]:
+            with self.assertRaises(ValueError):
+                configure(original, ios, invalid)
+        result = configure(original, ios, web)
+        self.assertEqual(result["GIDServerClientID"], web)
+        self.assertEqual(result["GIDClientID"], ios)
+        self.assertEqual(result["CFBundleURLTypes"][0], original["CFBundleURLTypes"][0])
+        self.assertEqual(result["CFBundleURLTypes"][1]["CFBundleURLSchemes"], ["com.googleusercontent.apps.ios-client"])
+
     def setUp(self):
         self.bundle = "studio.spliceleaf.editor"
         self.identity = hashlib.sha1(b"sample-cert").hexdigest().upper()

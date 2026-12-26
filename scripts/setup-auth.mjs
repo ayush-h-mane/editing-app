@@ -25,6 +25,15 @@ export async function provision(env, request = fetch, apply = false) {
   if (enabled.includes("google"))
     Object.assign(settings, {
       external_google_enabled: true,
+      ...(env.GOOGLE_IOS_CLIENT_ID
+        ? {
+            external_google_additional_client_ids: requireField(
+              "GOOGLE_IOS_CLIENT_ID",
+              /^[a-zA-Z0-9-]+\.apps\.googleusercontent\.com$/,
+            ),
+            external_google_skip_nonce_check: false,
+          }
+        : {}),
       external_google_client_id: requireField(
         "GOOGLE_CLIENT_ID",
         /^[\w-]+\.apps\.googleusercontent\.com$/,

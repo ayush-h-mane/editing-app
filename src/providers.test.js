@@ -1,6 +1,42 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cloudLogin, identity, callbackCode, redirect } from "./providers.js";
+test("Google SDK binds identity to a fresh nonce and never launches browser OAuth", async () => {
+  let sent;
+  const google = {
+    authorize: async ({ nonce }) => {
+      sent = nonce;
+      return { token: "google-example" };
+    },
+  };
+  const auth = {
+    signInWithIdToken: async (credentials) => {
+      assert.match(sent, /^[a-f0-9]{64}$/);
+      assert.deepEqual(credentials, {
+        provider: "google",
+        token: "google-example",
+        nonce: sent,
+      });
+      return { data: { session: { user: { id: "example" } } } };
+    },
+  };
+  const client = cloudLogin(
+    auth,
+    true,
+    { open: assert.fail },
+    { authorize: assert.fail },
+    google,
+  );
+  assert.equal(await client.start("google"), true);
+  const first = sent;
+  assert.equal(await client.start("google"), true);
+  assert.notEqual(sent, first);
+  google.authorize = async () => ({ token: "" });
+  await assert.rejects(
+    client.start("google"),
+    /Google returned no identity token/,
+  );
+});
 test("native Apple login binds each token to the original nonce and requires a session", async () => {
   let nonce,
     response = { data: { session: { user: { id: "abc" } } } };

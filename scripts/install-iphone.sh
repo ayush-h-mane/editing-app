@@ -20,12 +20,13 @@ unset PAGES_BASE
 npm ci --ignore-scripts --no-audit
 npm test
 npm run ios
+plist=$(python3 -B scripts/google_ios.py)
 derived="$HOME/Library/Developer/Xcode/DerivedData/Spliceleaf-$bundle"
 xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
   -destination "platform=iOS,id=$IPHONE_UDID" -derivedDataPath "$derived" \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
   DEVELOPMENT_TEAM="$APPLE_TEAM_ID" SPLICELEAF_APP_ID="$bundle" \
-  SPLICELEAF_APPLE="$apple" SPLICELEAF_RIGHTS="$rights" build
+  STUDIO_INFO_PATH="$plist" SPLICELEAF_APPLE="$apple" SPLICELEAF_RIGHTS="$rights" build
 app="$derived/Build/Products/Debug-iphoneos/App.app"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$bundle"
 codesign --verify --deep --strict "$app"

@@ -4,6 +4,7 @@ import { cloudLogin, identity, providerList } from "./providers.js";
 import { speechCuts } from "./silence.js";
 import { pack, unpack } from "./archive.js";
 import { compileLut } from "./lut.js";
+import { detectScenes, candidates, segments } from "./scenes.js";
 import { audioPeak, duckGain } from "./finish.js";
 import { Workflow } from "lucide";
 import { vault, signedIn, login } from "./vault.js";
@@ -1193,7 +1194,9 @@ function panel() {
     s =
       '<p>Find highlights using on-device face detection, motion and lighting. Review the suggested sequence before applying.</p><label>Target length<select id="seconds"><option>15</option><option>30</option><option>60</option></select></label><label>Pacing<select id="pace"><option value="1.5">Fast · 1.5 s</option><option selected value="3">Balanced · 3 s</option><option value="6">Slow · 6 s</option></select></label>' +
       action("analyze", "Analyze videos", "primary") +
-      "<small>Uses imported video clips only. Timing may be shorter for limited footage.</small>";
+      "<small>Uses imported video clips only. Timing may be shorter for limited footage.</small>" +
+      "<h3>Scene detection</h3><small>Split the selected video at changes of shot. Keep the full duration.</small>" +
+      action("scenes", "Find scene cuts");
   } else if (tab === "Text") {
     target = l;
     s =
@@ -1422,6 +1425,7 @@ function panel() {
   bind("deleteText", () => change(() => state.texts.splice(textIndex, 1)));
   bind("clearMusic", () => change(() => (state.music = null)));
   bind("analyze", analyze);
+  bind("scenes", sceneReview);
   bind("silence", trimPauses);
   bind("resetMix", () => change(() => (state.mix = { master: 1 })));
   bind("scanAudio", async () => {
@@ -1614,6 +1618,105 @@ async function trimPauses() {
     if (active())
       marker.textContent =
         "No readable audio. Try a video with a supported audio track.";
+  }
+}
+async function sceneReview() {
+  const clip = current(),
+    media = src(clip);
+  if (media?.type !== "video") return toast("Select an imported video first");
+  const controller = new AbortController();
+  modal(
+    "Finding scene cuts",
+    '<progress max="1" value="0" id="scanProgress"></progress>' +
+      action("stopScan", "Cancel"),
+    false,
+  );
+  const meter = $("scanProgress");
+  on("stopScan", () => {
+    controller.abort();
+    box.close();
+  });
+  try {
+    const frames = await detectScenes(
+      media.url,
+      clip,
+      controller.signal,
+      (value) => (meter.value = value),
+    );
+    if (controller.signal.aborted || !meter.isConnected) return;
+    if (clip !== current()) {
+      box.close();
+      return;
+    }
+    modal(
+      "Review scene cuts",
+      '<div class="grid"><label>Sensitivity<select id="sensitivity"><option value=".36">Low</option><option selected value=".23">Medium</option><option value=".14">High</option></select></label>' +
+        '<label>Shortest shot<select id="minShot"><option value=".25">0.25 s</option><option selected value=".5">0.5 s</option><option value="1">1 s</option><option value="2">2 s</option></select></label></div>' +
+        '<div id="shots"></div><small>Times are on the timeline. Up to 100 cuts. Clip fades and animations restart at each split.</small>' +
+        action("splitScenes", "Apply cuts", "primary"),
+    );
+    let choices = [];
+    const excluded = new Set();
+    const selected = () =>
+      choices.filter((f) => !excluded.has(f)).map((f) => f.time);
+    function update() {
+      const count = selected().length;
+      $("splitScenes").disabled = !count;
+      $("splitScenes").textContent = count
+        ? "Apply " + count + (count === 1 ? " cut" : " cuts")
+        : "No cuts selected";
+    }
+    function review() {
+      choices = candidates(
+        frames,
+        clip,
+        +$("sensitivity").value,
+        +$("minShot").value,
+      );
+      $("shots").innerHTML =
+        choices
+          .map(
+            (f, i) =>
+              '<label><input type="checkbox" data-shot="' +
+              i +
+              '" ' +
+              (excluded.has(f) ? "" : "checked") +
+              '><img alt="Before" src="' +
+              f.before +
+              '"><img alt="After" src="' +
+              f.after +
+              '"><span>' +
+              clock(at(index) + (f.time - clip.start) / clip.speed) +
+              "</span></label>",
+          )
+          .join("") ||
+        "<p>No cuts found. Try higher sensitivity or a shorter minimum shot.</p>";
+      update();
+    }
+    $("shots").onchange = (e) => {
+      const frame = choices[+e.target.dataset.shot];
+      if (e.target.checked) excluded.delete(frame);
+      else excluded.add(frame);
+      update();
+    };
+    $("sensitivity").onchange = $("minShot").onchange = review;
+    on("splitScenes", () => {
+      if (clip !== current() || !selected().length) return;
+      const parts = segments(clip, selected());
+      box.close();
+      change(() => {
+        state.clips.splice(index, 1, ...parts);
+        t = at(index);
+      });
+      aside.classList.add("fold");
+      toast(parts.length + " scenes · Undo to restore the original clip");
+    });
+    review();
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      box.close();
+      toast(error.message);
+    }
   }
 }
 async function analyze() {
@@ -2476,7 +2579,14 @@ const appleLogin =
   Capacitor.isPluginAvailable("StudioAppleLogin")
     ? registerPlugin("StudioAppleLogin")
     : null;
-const cloud = auth ? cloudLogin(auth, native, Browser, appleLogin) : null;
+const googleLogin =
+  Capacitor.getPlatform() === "ios" &&
+  Capacitor.isPluginAvailable("StudioGoogleLogin")
+    ? registerPlugin("StudioGoogleLogin")
+    : null;
+const cloud = auth
+  ? cloudLogin(auth, native, Browser, appleLogin, googleLogin)
+  : null;
 const enabledProviders = auth
   ? providerList(import.meta.env.VITE_AUTH_PROVIDERS)
   : [];
