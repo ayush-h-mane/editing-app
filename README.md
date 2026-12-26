@@ -1,5 +1,17 @@
 # Spliceleaf
 
+## Automatic background ducking
+
+Import background audio, then open Audio and set Auto-duck background to the desired reduction in dB. Zero disables ducking. The trigger defaults to −36 dB. The editor measures the loudest post-gain signal from the active clip and unmuted layers, reduces background volume over a 6 dB trigger range and recovers gradually after the foreground becomes quiet. Music and sound effects can trigger it too. The mix applies to preview and export. Run `node duck-smoke.mjs` after the web build to verify attenuation and recovery in decoded WebM output using two generated test signals.
+
+## Native Sign in with Apple
+
+Apple login is available in two modes when cloud authentication is configured. The default uses the browser callback. To enable the iOS system sheet, use an Apple Developer App ID with Sign in with Apple enabled and a matching provisioning profile. Set `IOS_NATIVE_APPLE=true` in the provider setup environment and in the iPhone build's GitHub repository variables or paired Mac shell. Use the same `IOS_BUNDLE_ID` for local setup and Xcode when overriding the default `studio.spliceleaf.editor`. The GitHub device workflow uses the default identifier.
+
+The setup script adds the iOS bundle identifier to the Apple provider's allowed clients. The iOS bridge sends Apple a SHA-256 digest of a new random nonce. The editor exchanges the returned identity token and original nonce through Supabase. Native login requires a server-issued session. Profile validation rejects signing a native-login build if the Apple entitlement is missing. Keep this option off for personal builds without that capability. The simulator checks registration of the bridge and does not perform real Apple authentication.
+
+With provider configuration available, run `node scripts/check-auth.mjs --routes` to check the first web and app-browser redirects for each selected OAuth provider. This checks provider hosts, callback paths and presence of client IDs and state. It stops before consent and sends no SMS. Run `node provider-smoke.mjs` to exercise browser flows against simulated provider responses.
+
 ## Color grading with a 3D LUT
 
 Select a clip, open Color and import a .cube file. Adjust LUT strength or use Apply grade to all clips. The editor applies the table to base footage after channel adjustments and before the vignette, overlays, compositing nodes and titles. Preview, frame capture and video export share the same processing. CPU processing can reduce real-time playback and export frame rates on larger frames.
