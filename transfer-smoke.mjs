@@ -17,7 +17,10 @@ async function open(browser, settings = {}) {
   const page = await browser.newPage({ ...settings, serviceWorkers: "block" });
   page.setDefaultTimeout(20000);
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(url);
+  await page.goto(url, {
+    waitUntil: "domcontentloaded",
+    timeout: live ? 60000 : 20000,
+  });
   await page.locator("#guest").click();
   return page;
 }

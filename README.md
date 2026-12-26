@@ -28,7 +28,7 @@ Select an imported video on the base track and open Audio → Remove pauses from
 
 ## Native installation with a paired Mac
 
-With Xcode signed in, select a development team and pair an unlocked iPhone in Devices and Simulators. Enable Developer Mode on the phone if required. With Node 22, npm and CocoaPods installed on the Mac, run the following from the repository root using the team and device identifiers shown by Xcode.
+With Xcode signed in, select a development team and pair an unlocked iPhone in Devices and Simulators. Enable Developer Mode on the phone if required. With Node 22, npm and CocoaPods installed on the Mac, run `bash scripts/install-iphone.sh` from the repository root when one iPhone is connected by USB and one team has an Apple Development signing identity. The helper reads public certificate metadata. Signing stays in Xcode. If the selection is ambiguous or the first development certificate has yet to be created, use the team and device identifiers shown by Xcode.
 
 ```sh
 APPLE_TEAM_ID=YOURTEAMID IPHONE_UDID=YOUR_DEVICE_IDENTIFIER bash scripts/install-iphone.sh

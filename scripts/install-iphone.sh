@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname) == Darwin ]] || { echo "Requires macOS with Xcode and a paired iPhone."; exit 1; }
-: "${APPLE_TEAM_ID:?Set the team ID from Xcode}" "${IPHONE_UDID:?Set the paired iPhone identifier from Xcode Devices}"
+if [[ -z "${IPHONE_UDID:-}" ]]; then IPHONE_UDID=$(node scripts/detect-iphone.mjs device); fi
+if [[ -z "${APPLE_TEAM_ID:-}" ]]; then APPLE_TEAM_ID=$(node scripts/detect-iphone.mjs team); fi
 [[ $APPLE_TEAM_ID =~ ^[A-Z0-9]{10}$ && $IPHONE_UDID =~ ^[a-fA-F0-9-]{20,40}$ ]] || exit 2
 bundle=${IOS_BUNDLE_ID:-studio.spliceleaf.editor.$APPLE_TEAM_ID}
 [[ $bundle =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || exit 2

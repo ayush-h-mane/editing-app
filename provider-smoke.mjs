@@ -3,6 +3,9 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 process.env.VITE_SUPABASE_URL = "https://studio-test.supabase.co";
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "mock-browser-key";
+const only = process.argv[2];
+if (only) assert(["google", "apple", "phone"].includes(only));
+process.env.VITE_AUTH_PROVIDERS = only || "google,apple,phone";
 const server = await createServer({
   server: { host: "127.0.0.1", port: 4238, strictPort: true },
   plugins: [],
@@ -68,7 +71,21 @@ try {
   });
   const click = (id) => p.locator("#" + id).click();
   await p.goto(origin);
-  for (const provider of ["google", "apple"]) {
+  await p.waitForSelector("#identity");
+  for (const name of ["google", "apple"]) {
+    assert.equal(
+      await p.locator("#" + name).count(),
+      !only || only === name ? 1 : 0,
+    );
+  }
+  const sms = !only || only === "phone";
+  assert.equal(
+    await p.locator("#identity").getAttribute("type"),
+    sms ? "text" : "email",
+  );
+  for (const provider of ["google", "apple"].filter(
+    (name) => !only || only === name,
+  )) {
     await click(provider);
     await p.waitForFunction(() =>
       Object.keys(localStorage).some((k) => k.endsWith("-auth-token")),
@@ -80,41 +97,55 @@ try {
     await p.waitForSelector("#send");
     console.log(provider, "PKCE test passed");
   }
-  await p.fill("#identity", "555");
-  await click("send");
-  await p.waitForFunction(() =>
-    document.querySelector("#status")?.textContent.includes("country"),
-  );
-  await p.fill("#identity", "+1 202 555 0119");
-  await click("send");
-  await p.fill("#code", "000000");
-  await click("verify");
-  await p.waitForFunction(() =>
-    document.querySelector("#status")?.textContent.includes("Expired"),
-  );
-  await p.fill("#code", "123456");
-  await click("verify");
-  await p.waitForSelector("dialog", { state: "hidden" });
-  assert(
-    calls.some(
-      (c) =>
-        c.path === "otp" && c.body.phone === user.phone && c.body.create_user,
-    ),
-  );
-  await p.waitForSelector(".clip");
-  await click("save");
-  await p.waitForTimeout(400);
-  console.log(await p.textContent("#toast"));
-  await p.waitForFunction(() =>
-    document.querySelector("#toast").textContent.includes("Saved"),
-  );
-  await click("load");
-  await p.waitForSelector("#draft0");
-  await click("close");
-  assert.deepEqual(errors, []);
-  console.log(
-    "Phone validation, failed and successful OTP and cloud draft list passed",
-  );
+  if (!sms) {
+    await p.fill("#identity", user.phone);
+    await click("send");
+    await p.waitForFunction(() =>
+      document.querySelector("#status").textContent.includes("email address"),
+    );
+    assert.equal(
+      calls.some((c) => c.path === "otp"),
+      false,
+    );
+    assert.deepEqual(errors, []);
+    console.log("Hidden SMS provider sent no request");
+  } else {
+    await p.fill("#identity", "555");
+    await click("send");
+    await p.waitForFunction(() =>
+      document.querySelector("#status")?.textContent.includes("country"),
+    );
+    await p.fill("#identity", "+1 202 555 0119");
+    await click("send");
+    await p.fill("#code", "000000");
+    await click("verify");
+    await p.waitForFunction(() =>
+      document.querySelector("#status")?.textContent.includes("Expired"),
+    );
+    await p.fill("#code", "123456");
+    await click("verify");
+    await p.waitForSelector("dialog", { state: "hidden" });
+    assert(
+      calls.some(
+        (c) =>
+          c.path === "otp" && c.body.phone === user.phone && c.body.create_user,
+      ),
+    );
+    await p.waitForSelector(".clip");
+    await click("save");
+    await p.waitForTimeout(400);
+    console.log(await p.textContent("#toast"));
+    await p.waitForFunction(() =>
+      document.querySelector("#toast").textContent.includes("Saved"),
+    );
+    await click("load");
+    await p.waitForSelector("#draft0");
+    await click("close");
+    assert.deepEqual(errors, []);
+    console.log(
+      "Phone validation, failed and successful OTP and cloud draft list passed",
+    );
+  }
 } finally {
   await browser?.close();
   await server.close();
