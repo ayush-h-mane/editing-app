@@ -1,5 +1,13 @@
 # Spliceleaf
 
+## Install on iPhone
+
+Open [Spliceleaf in Safari](https://ayush-h-mane.github.io/editing-app/), tap Share → Add to Home Screen, enable Open as Web App if shown, then tap Add. Launch from the new icon while online and allow the first download (about 124 MiB including AI assets) to finish before using it offline. Create your device profile in the installed app. Safari and the Home Screen app may have separate storage. Export important projects before clearing data.
+
+The public site serves only the compiled web build from GitHub Pages. The native device build has a separate signing workflow. For hosted sign-in, allow the exact redirect `https://ayush-h-mane.github.io/editing-app/` in Supabase. Set the same two public repository variables described below for both Pages and iPhone, then rerun the workflows. Never place provider secrets in the web build.
+
+Run `node pages-smoke.mjs` with Chrome installed and `node pages-smoke.mjs --webkit` after `npx playwright install webkit`. Each run downloads the deployed build in a fresh mobile browser context and tests standalone metadata, touch controls, service worker scope, offline reopening and cached assets.
+
 A local-first video editor built with Vite, Canvas, Web Audio, MediaRecorder, MediaPipe and Capacitor. This is a prototype. Drafts and imported media live on the device. The default mode supports encrypted local profiles and a separate guest workspace.
 
 ## New in 1.2
