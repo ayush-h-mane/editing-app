@@ -1,0 +1,52 @@
+name: iPhone device build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  device:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build editor and sync iOS
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$VITE_SUPABASE_URL" || -n "$VITE_SUPABASE_PUBLISHABLE_KEY" ]]; then
+            [[ "$VITE_SUPABASE_URL" == https://* && "$VITE_SUPABASE_PUBLISHABLE_KEY" == sb_publishable_* ]]
+          fi
+          npm ci --ignore-scripts --no-audit
+          npm test
+          npm run build
+          npx cap sync ios
+      - name: Compile physical iPhone Release app
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Derived" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/compile.log" | tail -60
+          mkdir Payload
+          ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/App.app" Payload/App.app
+          app=Payload/App.app
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = studio.spliceleaf.editor
+          test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$app/Info.plist")" = iPhoneOS
+          test "$(lipo -archs "$app/App")" = arm64
+          xcrun vtool -show-build "$app/App" | grep -E 'platform IOS$'
+          test -s "$app/public/index.html"
+          test -s "$app/public/speech/onnx/encoder_model_quantized.onnx"
+          for framework in "$app"/Frameworks/*.framework; do
+            binary="$framework/$(plutil -extract CFBundleExecutable raw "$framework/Info.plist")"
+            lipo -verify_arch arm64 "$binary"
+          done
+          ditto -c -k --keepParent --norsrc Payload Spliceleaf-unsigned.ipa
+          unzip -tq Spliceleaf-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spliceleaf-iPhone-unsigned
+          path: Spliceleaf-unsigned.ipa
+          retention-days: 7
