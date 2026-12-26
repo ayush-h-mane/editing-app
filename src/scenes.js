@@ -47,7 +47,7 @@ export function segments(clip, times) {
   return bounds.slice(1).map((end, i) => ({ ...clip, start: bounds[i], end }));
 }
 
-function waitFor(video, event, signal, begin) {
+export function waitFor(video, event, signal, begin) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     function finish(error) {

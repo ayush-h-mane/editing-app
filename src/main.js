@@ -1,3 +1,13 @@
+import { WandSparkles, Blend, Orbit } from "lucide";
+import {
+  animate,
+  fx,
+  tone,
+  filters,
+  effects,
+  motions,
+  entrances,
+} from "./styles.js";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { cloudLogin, identity, providerList } from "./providers.js";
@@ -82,12 +92,15 @@ const btn = (id, i, name, cls = "plain", show = false) =>
 const tabs = {
   Media: Film,
   Clip: SlidersHorizontal,
+  "AI Cut": Sparkles,
+  Effects: WandSparkles,
+  Filters: Blend,
+  Animate: Orbit,
   Layers,
   Nodes: Workflow,
   Text: Type,
   Audio: Music,
   Color: Palette,
-  "AI Cut": Sparkles,
 };
 const logo = '<span class="logo">' + icon(Leaf) + "</span>";
 document.body.innerHTML = `<div id="app"><header>${logo}<b class="desktop">Spliceleaf</b><span class="gap"></span><input aria-label="Project name" id="title" maxlength="64"><div class="grow"></div>${btn("save", Save, "Save draft")}${btn("load", FolderOpen, "Open draft")}${btn("login", User, "Account")}${btn("export", ArrowUpRight, "Export", "primary", true)}</header><main><nav>${Object.entries(
@@ -283,6 +296,7 @@ function add(id) {
 }
 async function ingest(files) {
   stop();
+  const forCut = tab === "AI Cut";
   for (const file of Array.from(files)) {
     try {
       add(await source(file));
@@ -291,6 +305,7 @@ async function ingest(files) {
     }
   }
   $("file").value = "";
+  if (forCut) return openTab("AI Cut");
   aside.classList.add("fold");
 }
 $("file").onchange = (e) => ingest(e.target.files);
@@ -323,40 +338,34 @@ function draw(baseOnly = false) {
   const factor = offset / duration(c),
     zoom = Math.max(0.01, (c.scale + c.push * factor) / 100);
   g.save();
-  const progress = clamp(offset / Math.min(0.6, duration(c)), 0, 1);
-  if (baseOnly !== true && (c.entry === "Wipe" || c.entry === "Iris")) {
-    g.beginPath();
-    if (baseOnly !== true && c.entry === "Wipe") g.rect(0, 0, w * progress, h);
-    else g.arc(w / 2, h / 2, (Math.hypot(w, h) * progress) / 2, 0, Math.PI * 2);
-    g.clip();
-  }
-  if (baseOnly !== true && c.entry === "Slide")
-    g.translate(-w * (1 - progress) ** 3, 0);
-  if (baseOnly !== true && c.entry === "Spin") {
-    g.translate(w / 2, h / 2);
-    g.rotate((1 - progress) ** 2 * Math.PI);
-    g.scale(0.2 + 0.8 * progress, 0.2 + 0.8 * progress);
-    g.translate(-w / 2, -h / 2);
-  }
+  if (baseOnly !== true) animate(g, c, offset, duration(c));
   g.translate(w * (0.5 + c.pan / 100), h * (0.5 + c.lift / 100));
   g.rotate((c.rotate * Math.PI) / 180);
   g.scale(c.mirror ? -zoom : zoom, zoom);
-  g.filter =
-    "brightness(" +
-    c.brightness +
-    "%) contrast(" +
-    c.contrast +
-    "%) saturate(" +
-    c.saturate +
-    "%) hue-rotate(" +
-    c.hue +
-    "deg) blur(" +
-    (c.blur * h) / 720 +
-    "px) sepia(" +
-    c.sepia +
-    "%)";
+  if (
+    c.brightness !== 100 ||
+    c.contrast !== 100 ||
+    c.saturate !== 100 ||
+    c.hue ||
+    c.blur ||
+    c.sepia
+  )
+    g.filter =
+      "brightness(" +
+      c.brightness +
+      "%) contrast(" +
+      c.contrast +
+      "%) saturate(" +
+      c.saturate +
+      "%) hue-rotate(" +
+      c.hue +
+      "deg) blur(" +
+      (c.blur * h) / 720 +
+      "px) sepia(" +
+      c.sepia +
+      "%)";
   if (c.fade && baseOnly !== true)
-    g.globalAlpha = clamp(
+    g.globalAlpha *= clamp(
       Math.min(offset, duration(c) - offset) / c.fade,
       0,
       1,
@@ -374,6 +383,8 @@ function draw(baseOnly = false) {
   g.restore();
   grade(g, c, c.lut && c.lut !== "none" ? state.luts?.[c.lut] : null);
   if (baseOnly === true) return;
+  tone(g, c.filterName, (c.filterMix ?? 80) / 100);
+  fx(g, c.fxName, (c.fxMix ?? 75) / 100, offset);
   if ($("histogram") && !recorder) scope($("histogram"), canvas);
   for (const layer of layers()) {
     const local = t - layer.start,
@@ -444,6 +455,7 @@ function draw(baseOnly = false) {
     }
 }
 function audio() {
+  if (!window.AudioContext) return;
   if (!ctx) {
     ctx = new AudioContext();
     bus = ctx.createMediaStreamDestination();
@@ -464,6 +476,7 @@ function audio() {
 function sync(s, time, speed, volume, force) {
   const v = s.element;
   if (s.gain) s.gain.gain.value = volume;
+  else if (!window.AudioContext) v.volume = clamp(volume, 0, 1);
   v.playbackRate = speed;
   if (force || Math.abs(v.currentTime - time) > 0.2) {
     v.onseeked = draw;
@@ -1107,6 +1120,129 @@ function captionTools() {
   });
 }
 
+let motionMode = "motion";
+function stylePanel(c, range) {
+  const [key, choices, mix, initial] =
+    tab === "Effects"
+      ? ["fxName", effects, "fxMix", 75]
+      : tab === "Filters"
+        ? ["filterName", filters, "filterMix", 80]
+        : [
+            motionMode,
+            motionMode === "motion" ? motions : entrances,
+            "motionMix",
+            65,
+          ];
+  const isEdge = key === "entry" || key === "exit";
+  const timing = isEdge ? "animSeconds" : mix;
+  const value = c[timing] ?? (isEdge ? 0.6 : initial);
+  const control = range(
+    timing,
+    isEdge ? "Duration (s)" : "Intensity",
+    isEdge ? 0.1 : 0,
+    isEdge ? 3 : 100,
+    isEdge ? 0.05 : 1,
+  );
+  const modes =
+    tab === "Animate"
+      ? '<div class="modeRow">' +
+        [
+          ["entry", "In"],
+          ["motion", "Loop"],
+          ["exit", "Out"],
+        ]
+          .map(
+            ([k, text]) =>
+              '<button data-mode="' +
+              k +
+              '" class="' +
+              (key === k ? "active" : "") +
+              '">' +
+              text +
+              "</button>",
+          )
+          .join("") +
+        "</div>"
+      : "";
+  const cards = choices
+    .map(
+      (name, i) =>
+        '<button class="styleTile" data-style="' +
+        i +
+        '" aria-pressed="' +
+        ((c[key] || "None") === name) +
+        '"><canvas width="144" height="86"></canvas>' +
+        name +
+        "</button>",
+    )
+    .join("");
+  html(
+    "panel",
+    modes +
+      control +
+      '<div class="styleGrid">' +
+      cards +
+      "</div>" +
+      action("allStyles", "Apply to all clips"),
+  );
+  $("val" + timing).textContent = value;
+  document.querySelector("[data-key=" + timing + "]").value = value;
+  document.querySelectorAll("[data-mode]").forEach(
+    (el) =>
+      (el.onclick = () => {
+        motionMode = el.dataset.mode;
+        panel();
+      }),
+  );
+  const image = new Image();
+  const tiles = [...document.querySelectorAll("[data-style]")];
+  image.onload = () =>
+    tiles.forEach((el, i) => {
+      if (!el.isConnected) return;
+      const ctx = el.firstElementChild.getContext("2d");
+      const name = choices[i];
+      ctx.fillStyle = "#101116";
+      ctx.fillRect(0, 0, 144, 86);
+      ctx.save();
+      if (tab === "Animate")
+        animate(
+          ctx,
+          { [key]: name, motionMix: 90 },
+          key === "exit" ? 1.82 : 0.18,
+          2,
+        );
+      ctx.drawImage(image, 0, 0, 144, 86);
+      ctx.restore();
+      if (key === "filterName") tone(ctx, name, 1);
+      if (key === "fxName") fx(ctx, name, 0.85, 0.6);
+    });
+  image.src = src(c).thumb;
+  tiles.forEach(
+    (el, i) =>
+      (el.onclick = () => {
+        change(() => {
+          c[key] = choices[i];
+          c[timing] = value;
+          if (tab === "Animate")
+            t =
+              key === "exit"
+                ? Math.max(at(index), at(index + 1) - value - 0.25)
+                : at(index);
+          else if (t < at(index) || t >= at(index + 1)) t = at(index);
+        });
+        if (tab === "Animate") play();
+      }),
+  );
+  on("allStyles", () => {
+    change(() => {
+      for (const item of state.clips) {
+        item[key] = c[key] || "None";
+        item[timing] = value;
+      }
+    });
+    toast("Applied to " + state.clips.length + " clips");
+  });
+}
 function panel() {
   let c = current(),
     target = c,
@@ -1136,7 +1272,9 @@ function panel() {
     '" value="' +
     (target[key] ?? 0) +
     '"></label>';
-  if (tab === "Media" || tab === "Audio") {
+  const styling = c && ["Effects", "Filters", "Animate"].includes(tab);
+  if (styling) stylePanel(c, range);
+  else if (tab === "Media" || tab === "Audio") {
     const assets = [...sources].filter(([id, a]) =>
       tab === "Audio"
         ? a.type === "audio"
@@ -1192,9 +1330,10 @@ function panel() {
         "<small>Drag files here or tap Import. The first visual import replaces the demo.</small>";
   } else if (tab === "AI Cut") {
     s =
-      '<p>Find highlights using on-device face detection, motion and lighting. Review the suggested sequence before applying.</p><label>Target length<select id="seconds"><option>15</option><option>30</option><option>60</option></select></label><label>Pacing<select id="pace"><option value="1.5">Fast · 1.5 s</option><option selected value="3">Balanced · 3 s</option><option value="6">Slow · 6 s</option></select></label>' +
-      action("analyze", "Analyze videos", "primary") +
-      "<small>Uses imported video clips only. Timing may be shorter for limited footage.</small>" +
+      picker("Import for AI Cut") +
+      '<p>Pick highlights from your timeline. Auto keeps about half the footage, up to 30 seconds.</p><label>Target length<select id="seconds"><option value="0">Auto</option><option>3</option><option>6</option><option>10</option><option>15</option><option>30</option><option>60</option></select></label><label>Pacing<select id="pace"><option value="1.5">Fast · 1.5 s</option><option selected value="3">Balanced · 3 s</option><option value="6">Slow · 6 s</option></select></label>' +
+      action("analyze", "Find highlights", "primary") +
+      "<small>Review shots before replacing the timeline. Analysis runs on this device.</small>" +
       "<h3>Scene detection</h3><small>Split the selected video at changes of shot. Keep the full duration.</small>" +
       action("scenes", "Find scene cuts");
   } else if (tab === "Text") {
@@ -1272,7 +1411,7 @@ function panel() {
       range("lift", "Vertical", -100, 100) +
       range("rotate", "Rotation", -180, 180) +
       '<label>Entry effect<select data-key="entry">' +
-      ["None", "Slide", "Spin", "Wipe", "Iris"]
+      entrances
         .map(
           (v) =>
             "<option " +
@@ -1348,7 +1487,7 @@ function panel() {
         .join("") +
       action("resetMix", "Reset mix");
   }
-  html("panel", s);
+  if (!styling) html("panel", s);
   if ($("histogram")) scope($("histogram"), canvas);
   if ($("wave")) {
     waveform($("wave"), m);
@@ -1720,12 +1859,12 @@ async function sceneReview() {
   }
 }
 async function analyze() {
-  if (!state.clips.some((c) => src(c).type === "video"))
-    return toast("Import a video to analyze");
+  if (!state.clips.length) return toast("Import a video to analyze");
   const abort = new AbortController();
   modal(
     "Finding highlights",
-    "<progress></progress>" + action("cancel", "Cancel"),
+    '<progress id="aiProgress" max="1"></progress><small>Loading on-device analysis…</small>' +
+      action("cancel", "Cancel"),
     false,
   );
   on("cancel", () => {
@@ -1741,20 +1880,23 @@ async function analyze() {
       sources,
       +$("seconds").value,
       +$("pace").value,
-      (n) => ($("status").textContent = n + " frames sampled"),
+      (n, expected) => {
+        if (abort.signal.aborted) return;
+        $("aiProgress").value = n / expected;
+        $("aiProgress").nextElementSibling.textContent =
+          n + " / " + expected + " frames sampled";
+      },
       abort.signal,
     );
     if (abort.signal.aborted) return;
-    const { shots, faces, ai, count, fast } = result;
+    const { shots, thumbs, faces, ai, count, fast } = result;
     if (!shots.length) throw Error("No usable shots");
     modal(
       "Suggested cut",
       "<p>" +
         count +
         " frames sampled · " +
-        (ai
-          ? faces + " with faces"
-          : "Motion and lighting only. Face model unavailable.") +
+        (ai ? faces + " with faces" : "Motion, light and detail analysis") +
         "</p><p>" +
         (fast
           ? "Open on movement. Cut on action, then hold the final frame longer."
@@ -1765,15 +1907,17 @@ async function analyze() {
         shots
           .map(
             (c, i) =>
-              "<p>" +
-              (i + 1) +
-              ". " +
+              '<label class="highlight"><input type="checkbox" checked data-pick="' +
+              i +
+              '"><img alt="" src="' +
+              (thumbs.get(c.order) || src(c).thumb) +
+              '"><span>' +
               esc(src(c).name) +
-              " · " +
+              "<br>" +
               c.start.toFixed(2) +
               " – " +
               c.end.toFixed(2) +
-              " s</p>",
+              " s</span></label>",
           )
           .join("") +
         "<small>Replaces the visual track. Titles and audio retain their current timing. Undo restores the sequence.</small>" +
@@ -1783,10 +1927,18 @@ async function analyze() {
           "primary",
         ),
     );
+    const picks = [...box.querySelectorAll("[data-pick]")];
+    const chosen = () => shots.filter((_, i) => picks[i].checked);
+    for (const pick of picks)
+      pick.onchange = () => {
+        const list = chosen();
+        $("apply").disabled = !list.length;
+        $("apply").textContent = "Apply " + total(list).toFixed(1) + " s cut";
+      };
     on("apply", () => {
       box.close();
       change(() => {
-        state.clips = shots;
+        state.clips = chosen();
         index = t = 0;
         tab = "Clip";
       });
@@ -2040,13 +2192,10 @@ on("export", () => {
       " · No watermark<br>Keep this screen active until recording finishes.</p>" +
       action("render", "Start export", "primary"),
   );
-  on("render", async () => {
+  async function encode({ fps, size, format }, retry = false) {
     let cancelled = false,
       stream;
     try {
-      const fps = +$("fps").value,
-        size = +$("size").value,
-        format = $("format").value;
       modal(
         "Exporting",
         '<progress id="progress" value="0" max="1"></progress>' +
@@ -2072,9 +2221,12 @@ on("export", () => {
       if (cancelled) return;
       stream = canvas.captureStream(fps);
       const hasAudio =
+        retry ||
         state.music ||
         layers().some((l) => !l.hidden && src(l).type !== "image") ||
         state.clips.some((c) => src(c).type === "video");
+      if (hasAudio && !bus)
+        throw Error("Audio export requires Web Audio support");
       if (hasAudio) stream.addTrack(bus.stream.getAudioTracks()[0].clone());
       const chunks = [];
       recorder = new MediaRecorder(stream, {
@@ -2084,7 +2236,17 @@ on("export", () => {
                 f.startsWith(format) &&
                 (!(size > 720 || fps > 30) || !f.includes("avc1.42001f")),
             ) || format
-          : format,
+          : format === "video/mp4"
+            ? [
+                "video/mp4;codecs=avc1.42001f",
+                "video/mp4;codecs=vp9",
+                "video/mp4",
+              ].find(
+                (f) =>
+                  MediaRecorder.isTypeSupported(f) &&
+                  (!(size > 720 || fps > 30) || !f.includes("42001f")),
+              )
+            : format,
         videoBitsPerSecond:
           (size >= 2160 ? 36000000 : size >= 1080 ? 11000000 : 5500000) *
           (fps > 30 ? 1.5 : 1),
@@ -2111,7 +2273,10 @@ on("export", () => {
             format.slice(6);
         if (!blob.size) {
           box.close();
-          return toast("Encoder returned no video");
+          if (!retry) return encode({ fps, size, format }, true);
+          return toast(
+            "Encoder returned no video. Try a lower resolution or a different format.",
+          );
         }
         modal(
           "Export ready",
@@ -2141,7 +2306,14 @@ on("export", () => {
       seek(0);
       toast("Export failed · " + e.message);
     }
-  });
+  }
+  on("render", () =>
+    encode({
+      fps: +$("fps").value,
+      size: +$("size").value,
+      format: $("format").value,
+    }),
+  );
 });
 const url = import.meta.env.VITE_SUPABASE_URL,
   key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;

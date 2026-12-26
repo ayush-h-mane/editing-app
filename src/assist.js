@@ -1,6 +1,18 @@
-import { FaceDetector, FilesetResolver } from "@mediapipe/tasks-vision";
-import { plan } from "./core";
-let detector;
+import { plan, pacing } from "./core.js";
+import { vista } from "./demo.js";
+import { waitFor } from "./scenes.js";
+let loading;
+async function loadModel() {
+  const { FaceDetector, FilesetResolver } =
+    await import("@mediapipe/tasks-vision");
+  return FaceDetector.createFromOptions(
+    await FilesetResolver.forVisionTasks(import.meta.env.BASE_URL + "wasm"),
+    {
+      baseOptions: { modelAssetPath: import.meta.env.BASE_URL + "face.tflite" },
+      minDetectionConfidence: 0.52,
+    },
+  );
+}
 export async function analyze(
   list,
   sources,
@@ -15,68 +27,91 @@ export async function analyze(
     width: 240,
     height: 136,
   }).getContext("2d", { willReadFrequently: true });
-  try {
-    detector ??= await FaceDetector.createFromOptions(
-      await FilesetResolver.forVisionTasks(import.meta.env.BASE_URL + "wasm"),
-      {
-        baseOptions: { modelAssetPath: import.meta.env.BASE_URL + "face.tflite" },
-        minDetectionConfidence: 0.52,
-      },
-    );
-  } catch (e) {
-    console.warn(e);
+  const settings = pacing(list, seconds, length);
+  let detector;
+  if (list.some((c) => sources.get(c.id).type !== "demo")) {
+    loading ??= loadModel().catch(() => {
+      loading = null;
+      return null;
+    });
+    detector = await Promise.race([
+      loading,
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
   }
+  const sampleCount = (c) =>
+    Math.min(120, Math.max(3, Math.ceil((c.end - c.start) * 3)));
+  const expected = list.reduce((sum, c) => sum + sampleCount(c), 0);
+  const thumbs = new Map();
   for (const c of list) {
-    let { element: v, type } = sources.get(c.id),
-      prev;
-    if (type !== "video") continue;
-    const samples = Math.min(120, Math.ceil((c.end - c.start) * 3));
-    for (let k = 0; k < samples; k++) {
-      signal.throwIfAborted();
-      const t = c.start + ((c.end - c.start) * (k + 0.5)) / samples;
-      progress(++count);
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          v.onseeked = null;
-          reject(Error("Frame read timed out"));
-        }, 6000);
-        v.onseeked = () => {
-          clearTimeout(timer);
-          v.onseeked = null;
-          resolve();
-        };
-        v.currentTime = t;
-      });
-      ctx.drawImage(v, 0, 0, 240, 136);
-      const data = ctx.getImageData(0, 0, 240, 136).data;
-      let motion = 0,
-        light = 0,
-        detail = 0;
-      for (let j = 4; j < data.length; j += 16) {
-        light += data[j + 1];
-        detail += Math.abs(data[j] - data[j - 4]);
-        if (prev) motion += Math.abs(prev[j] - data[j]);
+    signal.throwIfAborted();
+    const { element, type, url } = sources.get(c.id);
+    const v = type === "video" ? document.createElement("video") : element;
+    let prev;
+    try {
+      if (type === "video") {
+        v.playsInline = true;
+        v.muted = true;
+        v.preload = "auto";
+        await waitFor(v, "loadeddata", signal, () => {
+          v.src = url;
+          v.load();
+        });
       }
-      prev = data;
-      let face = detector?.detect(ctx.canvas).detections.length || 0;
-      const m = motion / 8160;
-      frames.push({
-        c,
-        t,
-        order: count,
-        face,
-        m,
-        score:
-          (face ? 42 : 0) +
-          Math.min(m, 40) +
-          Math.min(detail / 4080, 25) -
-          Math.abs(light / 8160 - 128) * 0.27,
-      });
+      const samples = sampleCount(c);
+      for (let k = 0; k < samples; k++) {
+        signal.throwIfAborted();
+        const t = c.start + ((c.end - c.start) * (k + 0.5)) / samples;
+        progress(++count, expected);
+        if (type === "video" && (v.currentTime !== t || v.seeking))
+          await waitFor(v, "seeked", signal, () => (v.currentTime = t));
+        if (type === "demo") vista(ctx, 240, 136, t);
+        else ctx.drawImage(v, 0, 0, 240, 136);
+        if (count % 8 === 0)
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        const data = ctx.getImageData(0, 0, 240, 136).data;
+        let motion = 0,
+          light = 0,
+          detail = 0;
+        for (let j = 4; j < data.length; j += 16) {
+          light += data[j + 1];
+          detail += Math.abs(data[j] - data[j - 4]);
+          if (prev) motion += Math.abs(prev[j] - data[j]);
+        }
+        prev = data;
+        let face = 0;
+        try {
+          face = detector?.detect(ctx.canvas).detections.length || 0;
+        } catch {
+          detector = null;
+        }
+        if (expected <= 240 || k % Math.ceil(samples / 10) === 0)
+          thumbs.set(count, ctx.canvas.toDataURL("image/jpeg", 0.65));
+        const m = motion / 8160;
+        frames.push({
+          c,
+          t,
+          order: count,
+          face,
+          m,
+          score:
+            (face ? 42 : 0) +
+            Math.min(m, 40) +
+            Math.min(detail / 4080, 25) -
+            Math.abs(light / 8160 - 128) * 0.27,
+        });
+      }
+    } finally {
+      if (type === "video") {
+        v.removeAttribute("src");
+        v.load();
+      }
     }
   }
-  const shots = plan(frames, seconds, length);
+  const shots = plan(frames, settings.seconds, settings.length);
   return {
     shots,
+    thumbs,
     faces: frames.filter((f) => f.face).length,
     ai: !!detector,
     count,

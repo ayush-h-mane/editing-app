@@ -680,3 +680,87 @@ canvas.moveable:active,
 #access input {
   width: 100%;
 }
+
+.styleGrid,
+.modeRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+.styleGrid {
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+}
+.styleGrid .styleTile {
+  display: flex;
+  flex-direction: column;
+  padding: 3px 3px 7px;
+  font-size: 12px;
+  gap: 6px;
+  overflow: hidden;
+}
+.styleTile canvas {
+  width: 100%;
+  border-radius: 5px;
+}
+.styleTile[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--lime);
+  color: var(--lime);
+}
+.highlight {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  background: #292930;
+  border-radius: 10px;
+  padding: 8px;
+}
+.highlight img {
+  width: 84px;
+  border-radius: 5px;
+}
+.highlight input[type="checkbox"] {
+  width: 18px;
+  flex: none;
+  accent-color: var(--lime);
+}
+.highlight:has(:not(:checked)[type="checkbox"]) {
+  opacity: 0.55;
+}
+@media (min-width: 801px) {
+  nav {
+    gap: 2px;
+    padding: 5px;
+  }
+  nav button {
+    padding: 7px 2px;
+    gap: 3px;
+  }
+}
+
+@media (max-width: 800px) and (min-height: 521px) {
+  #app:has(aside:not(.fold)) {
+    grid-template-rows: 52px minmax(0, 1fr) 44px 36dvh 66px;
+  }
+  aside {
+    height: 36dvh;
+    padding: 10px 14px;
+  }
+  #app:has(aside:not(.fold)) #scroll {
+    display: none;
+  }
+  #app:has(aside:not(.fold)) #tools {
+    padding: 1px 4px;
+  }
+  aside > .spread:first-child {
+    position: sticky;
+    top: -10px;
+    padding: 4px 0;
+    z-index: 1;
+    background: #1b1c22;
+  }
+  aside > .spread h2 {
+    margin: 0;
+  }
+}

@@ -31,6 +31,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
               if (!get('guest') || !get('canvas')?.width) return 'WAIT';
               if (typeof window.Capacitor?.Plugins?.StudioAppleLogin?.authorize !== 'function') return 'FAIL Apple bridge';
               get('guest').click();
+              for (const tab of ['Filters','Effects','Animate']) {
+                get(tab).click();
+                const tile = document.querySelector('[data-style="1"]');
+                if (!tile) return 'FAIL ' + tab;
+                tile.click();
+                get('back').click();
+                if (document.querySelector('[data-style="1"]')?.getAttribute('aria-pressed') !== 'true') return 'FAIL applying ' + tab;
+                get('undo').click();
+              }
               get('Text').click();
               get('addText').click();
               if (!document.querySelector('textarea')) return 'FAIL title';
@@ -39,14 +48,23 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
               if (document.querySelectorAll('.clip').length !== 2) return 'FAIL timeline';
               get('undo').click();
               if (document.querySelectorAll('.clip').length !== 1) return 'FAIL undo';
-              get('load').click();
+              get('AI Cut').click();
+              get('analyze').click();
+              const timer = setInterval(() => {
+                if (!get('apply')) return;
+                clearInterval(timer);
+                get('apply').click();
+                if (document.querySelectorAll('.clip').length < 2) return;
+                get('undo').click();
+                get('load').click();
+              }, 100);
               return 'CHECK_PROJECTS';
             })()
             """
             view.evaluateJavaScript(js) { result, error in
                 let status = result as? String ?? error?.localizedDescription ?? "FAIL missing result"
                 if status == "CHECK_PROJECTS" {
-                    self.checkProjects(view, remaining: 20)
+                    self.checkProjects(view, remaining: 60)
                     return
                 }
                 if remaining > 0 && status == "WAIT" {
@@ -66,7 +84,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                     self.checkProjects(view, remaining: remaining - 1)
                     return
                 }
-                let message = ready ? "PASS WebKit editor, guest, titles, duplicate, undo and project controls" : "FAIL projects"
+                let message = ready ? "PASS WebKit editor, styling, highlights, guest, titles, duplicate, undo and project controls" : "FAIL projects"
                 try? message.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("studio-result"), atomically: true, encoding: .utf8)
             }
         }

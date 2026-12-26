@@ -1,5 +1,17 @@
 # Spliceleaf
 
+## Highlights and clip styles
+
+**AI Cut → Find highlights** works on the demo or imported visuals. Auto targets 55% of the timeline up to 30 seconds. Choose a target and pace or keep Auto. Deselect unwanted thumbnails before applying. The base sequence changes while titles, overlays and music keep their timing. Motion, lighting and detail scoring work without the face model. **Find scene cuts** instead splits a selected video at visible changes without removing footage. Review both sides of each cut, adjust sensitivity and minimum shot length, then apply. Very short shots may be missed on long videos.
+
+**Filters** offers 12 colour treatments. **Effects** offers 12 treatments including light leaks, mirror, snow and mosaic. **Animate** combines an entrance, continuous movement and an exit. Select a clip on the timeline, choose a tile, adjust the slider and optionally apply the current category to every clip. These styles render into video and saved frames. Use None to clear a category.
+
+Run `node scenes-smoke.mjs` and `node styles-smoke.mjs` after a web build. These use Chrome and Playwright WebKit. The MP4 fixture is three generated solid colours, each one second long.
+
+## Optional native Google login
+
+Register an iOS OAuth client for the exact signed bundle ID in the same project as the Google web client. Set public GOOGLE_IOS_CLIENT_ID and GOOGLE_CLIENT_ID as build variables or in the local signing shell. The build uses scripts/google_ios.py to configure the reversed client URL scheme. Run the dedicated project's scripts/setup-auth.mjs --apply with both IDs and the required administrator credentials in the private setup environment. Keep client secrets out of app builds. Without the iOS client, configured Google login uses browser OAuth.
+
 ## Automatic background ducking
 
 Import background audio, then open Audio and set Auto-duck background to the desired reduction in dB. Zero disables ducking. The trigger defaults to −36 dB. The editor measures the loudest post-gain signal from the active clip and unmuted layers, reduces background volume over a 6 dB trigger range and recovers gradually after the foreground becomes quiet. Music and sound effects can trigger it too. The mix applies to preview and export. Run `node duck-smoke.mjs` after the web build to verify attenuation and recovery in decoded WebM output using two generated test signals.

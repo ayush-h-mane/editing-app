@@ -142,7 +142,10 @@ try {
   await click("analyze");
   await p.waitForSelector("#apply", { timeout: 35000 });
   console.log(await p.innerText("dialog"));
+  const shotCount = await p.locator("[data-pick]:checked").count();
+  assert(shotCount > 0);
   await click("apply");
+  assert.equal(await p.locator(".video .clip").count(), shotCount);
   await click("Layers");
   await click("trackMotion");
   await p.waitForFunction(() => !!document.getElementById("target")?.onclick);
@@ -187,14 +190,14 @@ try {
   assert(project.suggestedFilename().endsWith(".leaf"));
   await click("close");
   await click("remove");
-  assert.equal(await p.locator(".video .clip").count(), 1);
+  assert.equal(await p.locator(".video .clip").count(), shotCount);
   await click("load");
   await p.setInputFiles("dialog[open] #restoreProject", await project.path());
   await p.waitForSelector("dialog:not([open])", { state: "attached" });
-  assert.equal(await p.locator(".video .clip").count(), 2);
+  assert.equal(await p.locator(".video .clip").count(), shotCount + 1);
   assert.equal(await p.locator(".overlayTrack").count(), 2);
   await click("undo");
-  assert.equal(await p.locator(".video .clip").count(), 1);
+  assert.equal(await p.locator(".video .clip").count(), shotCount);
   await click("load");
   await click("draft0");
   await p.waitForSelector("dialog:not([open])", { state: "attached" });
