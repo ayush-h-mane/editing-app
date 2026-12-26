@@ -1,7 +1,9 @@
-import { plan, pacing } from "./core.js";
+import { plan, pacing, rankFrame } from "./core.js";
 import { vista } from "./demo.js";
 import { waitFor } from "./scenes.js";
 let loading;
+const luma = (pixels, i) =>
+  pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
 async function loadModel() {
   const { FaceDetector, FilesetResolver } =
     await import("@mediapipe/tasks-vision");
@@ -20,6 +22,7 @@ export async function analyze(
   length,
   progress,
   signal,
+  mode,
 ) {
   let frames = [],
     count = 0;
@@ -74,9 +77,15 @@ export async function analyze(
           light = 0,
           detail = 0;
         for (let j = 4; j < data.length; j += 16) {
-          light += data[j + 1];
-          detail += Math.abs(data[j] - data[j - 4]);
-          if (prev) motion += Math.abs(prev[j] - data[j]);
+          const y = luma(data, j);
+          light += y;
+          detail += Math.abs(y - luma(data, j - 4));
+          if (prev)
+            motion +=
+              (Math.abs(prev[j] - data[j]) +
+                Math.abs(prev[j + 1] - data[j + 1]) +
+                Math.abs(prev[j + 2] - data[j + 2])) /
+              3;
         }
         prev = data;
         let face = 0;
@@ -94,11 +103,10 @@ export async function analyze(
           order: count,
           face,
           m,
-          score:
-            (face ? 42 : 0) +
-            Math.min(m, 40) +
-            Math.min(detail / 4080, 25) -
-            Math.abs(light / 8160 - 128) * 0.27,
+          score: rankFrame(
+            { face, m, light: light / 8160, detail: detail / 4080 },
+            mode,
+          ),
         });
       }
     } finally {
@@ -109,6 +117,7 @@ export async function analyze(
     }
   }
   const shots = plan(frames, settings.seconds, settings.length);
+  for (const shot of shots) shot.score = frames[shot.order - 1].score;
   return {
     shots,
     thumbs,

@@ -4,7 +4,11 @@
 
 **AI Cut → Find highlights** works on the demo or imported visuals. Auto targets 55% of the timeline up to 30 seconds. Choose a target and pace or keep Auto. Deselect unwanted thumbnails before applying. The base sequence changes while titles, overlays and music keep their timing. Motion, lighting and detail scoring work without the face model. **Find scene cuts** instead splits a selected video at visible changes without removing footage. Review both sides of each cut, adjust sensitivity and minimum shot length, then apply. Very short shots may be missed on long videos.
 
-**Filters** offers 12 colour treatments. **Effects** offers 12 treatments including light leaks, mirror, snow and mosaic. **Animate** combines an entrance, continuous movement and an exit. Select a clip on the timeline, choose a tile, adjust the slider and optionally apply the current category to every clip. These styles render into video and saved frames. Use None to clear a category.
+Choose Balanced, People, Action or Details to change shot ranking. People uses the face model when available. In the review, select a transition and optionally lead with the highest scoring shot. Analyze background audio in Audio first to enable snapping to nearby beats. Preview cut plays the current selection before applying it. Stopping or closing the preview restores your playhead and edit.
+
+**Transitions** offers 12 ways to join two clips, from a dissolve to a tile reveal. Select a cut, choose an easing curve and adjust duration. The outgoing frame holds while the incoming clip plays. This keeps the sequence length and audio timing intact. The effect is capped at the length of the incoming clip. Very slow decoders may miss the first frames of a blend.
+
+**Filters** offers 20 colour treatments. **Effects** offers two independently adjustable slots and 20 treatments including light leaks, mirror, snow and mosaic. **Animate** combines an entrance, continuous movement and an exit. Select a clip on the timeline, choose a tile, adjust the slider and optionally apply the current category to every clip. These styles render into video and saved frames. Use None to clear a category.
 
 Run `node scenes-smoke.mjs` and `node styles-smoke.mjs` after a web build. These use Chrome and Playwright WebKit. The MP4 fixture is three generated solid colours, each one second long.
 

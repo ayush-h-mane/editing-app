@@ -1,3 +1,12 @@
+import { arrange } from "./core.js";
+import { GalleryHorizontalEnd } from "lucide";
+import {
+  transitions,
+  transitionTime,
+  ease,
+  blend,
+  hold,
+} from "./transitions.js";
 import { WandSparkles, Blend, Orbit } from "lucide";
 import {
   animate,
@@ -96,6 +105,7 @@ const tabs = {
   Effects: WandSparkles,
   Filters: Blend,
   Animate: Orbit,
+  Transitions: GalleryHorizontalEnd,
   Layers,
   Nodes: Workflow,
   Text: Type,
@@ -325,16 +335,14 @@ const scenic = Object.assign(document.createElement("canvas"), {
     height: 720,
   }),
   landscape = scenic.getContext("2d");
-function draw(baseOnly = false) {
-  const w = canvas.width,
-    h = canvas.height,
-    pos = position(state.clips, t);
+const outgoing = document.createElement("canvas");
+function redrawHold() {
+  if (!running) draw();
+}
+function renderClip(g, c, offset, v, baseOnly) {
+  const { width: w, height: h } = g.canvas;
   g.fillStyle = "black";
   g.fillRect(0, 0, w, h);
-  if (!pos) return;
-  const { c, offset } = pos,
-    s = src(c),
-    v = s.element;
   const factor = offset / duration(c),
     zoom = Math.max(0.01, (c.scale + c.push * factor) / 100);
   g.save();
@@ -385,6 +393,41 @@ function draw(baseOnly = false) {
   if (baseOnly === true) return;
   tone(g, c.filterName, (c.filterMix ?? 80) / 100);
   fx(g, c.fxName, (c.fxMix ?? 75) / 100, offset);
+  fx(g, c.secondFx, (c.secondMix ?? 60) / 100, offset);
+}
+function draw(baseOnly = false) {
+  const w = canvas.width,
+    h = canvas.height,
+    pos = position(state.clips, t);
+  g.fillStyle = "black";
+  g.fillRect(0, 0, w, h);
+  if (!pos) return;
+  const { c, offset } = pos,
+    s = src(c),
+    v = s.element;
+  renderClip(g, c, offset, v, baseOnly);
+  if (baseOnly === true) return;
+  const prev = state.clips[pos.i - 1];
+  const span = transitionTime(c);
+  if (prev && offset < span) {
+    const held = hold(prev, src(prev), redrawHold);
+    if (held !== null) {
+      if (outgoing.width !== w || outgoing.height !== h) {
+        outgoing.width = w;
+        outgoing.height = h;
+      }
+      renderClip(
+        outgoing.getContext("2d"),
+        prev,
+        Math.max(0, duration(prev) - 0.035 / prev.speed),
+        held,
+        false,
+      );
+      blend(g, outgoing, c.transition, ease(offset / span, c.transitionCurve));
+    }
+  }
+  if (transitionTime(state.clips[pos.i + 1]) && duration(c) - offset < 2)
+    hold(c, s, redrawHold);
   if ($("histogram") && !recorder) scope($("histogram"), canvas);
   for (const layer of layers()) {
     const local = t - layer.start,
@@ -664,6 +707,7 @@ function timeline() {
             "%;background-image:url(" +
             src(c).thumb +
             ')"><span>' +
+            (i && transitionTime(c) ? "◆ " + esc(c.transition) + " · " : "") +
             esc(src(c).name) +
             " • " +
             duration(c).toFixed(1) +
@@ -1120,11 +1164,14 @@ function captionTools() {
   });
 }
 
+let second = false;
 let motionMode = "motion";
 function stylePanel(c, range) {
   const [key, choices, mix, initial] =
     tab === "Effects"
-      ? ["fxName", effects, "fxMix", 75]
+      ? second
+        ? ["secondFx", effects, "secondMix", 60]
+        : ["fxName", effects, "fxMix", 75]
       : tab === "Filters"
         ? ["filterName", filters, "filterMix", 80]
         : [
@@ -1144,26 +1191,32 @@ function stylePanel(c, range) {
     isEdge ? 0.05 : 1,
   );
   const modes =
-    tab === "Animate"
-      ? '<div class="modeRow">' +
-        [
-          ["entry", "In"],
-          ["motion", "Loop"],
-          ["exit", "Out"],
-        ]
-          .map(
-            ([k, text]) =>
-              '<button data-mode="' +
-              k +
-              '" class="' +
-              (key === k ? "active" : "") +
-              '">' +
-              text +
-              "</button>",
-          )
-          .join("") +
-        "</div>"
-      : "";
+    tab === "Effects"
+      ? '<div class="modeRow"><button data-slot="0" class="' +
+        (!second ? "active" : "") +
+        '">Effect 1</button><button data-slot="1" class="' +
+        (second ? "active" : "") +
+        '">Effect 2</button></div>'
+      : tab === "Animate"
+        ? '<div class="modeRow">' +
+          [
+            ["entry", "In"],
+            ["motion", "Loop"],
+            ["exit", "Out"],
+          ]
+            .map(
+              ([k, text]) =>
+                '<button data-mode="' +
+                k +
+                '" class="' +
+                (key === k ? "active" : "") +
+                '">' +
+                text +
+                "</button>",
+            )
+            .join("") +
+          "</div>"
+        : "";
   const cards = choices
     .map(
       (name, i) =>
@@ -1184,6 +1237,13 @@ function stylePanel(c, range) {
       cards +
       "</div>" +
       action("allStyles", "Apply to all clips"),
+  );
+  document.querySelectorAll("[data-slot]").forEach(
+    (el) =>
+      (el.onclick = () => {
+        second = el.dataset.slot === "1";
+        panel();
+      }),
   );
   $("val" + timing).textContent = value;
   document.querySelector("[data-key=" + timing + "]").value = value;
@@ -1214,7 +1274,7 @@ function stylePanel(c, range) {
       ctx.drawImage(image, 0, 0, 144, 86);
       ctx.restore();
       if (key === "filterName") tone(ctx, name, 1);
-      if (key === "fxName") fx(ctx, name, 0.85, 0.6);
+      if (key === "fxName" || key === "secondFx") fx(ctx, name, 0.85, 0.6);
     });
   image.src = src(c).thumb;
   tiles.forEach(
@@ -1243,6 +1303,138 @@ function stylePanel(c, range) {
     toast("Applied to " + state.clips.length + " clips");
   });
 }
+function transitionPanel() {
+  const list = state.clips;
+  if (list.length < 2) {
+    html(
+      "panel",
+      "<p>Transitions connect two clips. Add another clip, split at the playhead or let AI Cut find highlights.</p>" +
+        action("autoJoin", "Open AI Cut", "primary") +
+        picker("Import media"),
+    );
+    on("autoJoin", () => openTab("AI Cut"));
+    return;
+  }
+  const i = Math.max(index, 1),
+    c = list[i],
+    start = at(i);
+  const sec = c.transitionSeconds ?? 0.45;
+  const opts = (arr, selected) =>
+    arr
+      .map(
+        (k) =>
+          "<option " +
+          (k === selected ? "selected" : "") +
+          ">" +
+          k +
+          "</option>",
+      )
+      .join("");
+  html(
+    "panel",
+    '<label>Cut<select id="join">' +
+      list
+        .slice(1)
+        .map(
+          (item, j) =>
+            '<option value="' +
+            (j + 1) +
+            '" ' +
+            (j + 1 === i ? "selected" : "") +
+            ">" +
+            (j + 1) +
+            " → " +
+            (j + 2) +
+            " · " +
+            esc(src(item).name) +
+            "</option>",
+        )
+        .join("") +
+      "</select></label>" +
+      '<label><output id="spanValue">' +
+      sec.toFixed(2) +
+      '</output>Duration (s)<input id="span" type="range" min=".05" max="3" step=".05" value="' +
+      sec +
+      '"></label>' +
+      '<label>Easing<select id="curve">' +
+      opts(
+        ["Smooth", "Linear", "Accelerate", "Decelerate"],
+        c.transitionCurve,
+      ) +
+      "</select></label>" +
+      '<div class="styleGrid">' +
+      transitions
+        .map(
+          (name, k) =>
+            '<button class="styleTile" data-join="' +
+            k +
+            '" aria-pressed="' +
+            ((c.transition || "None") === name) +
+            '"><canvas width="144" height="86"></canvas>' +
+            name +
+            "</button>",
+        )
+        .join("") +
+      "</div>" +
+      action("previewJoin", "Play cut") +
+      action("everyJoin", "Apply to all cuts") +
+      "<small>Blends the last frame into the next clip. Duration is capped at the incoming clip length. Audio timing stays fixed.</small>",
+  );
+  const preview = () => {
+    seek(Math.max(0, start - 0.45));
+    play();
+  };
+  on("previewJoin", preview);
+  $("join").onchange = (e) => {
+    index = +e.target.value;
+    seek(at(index));
+    timeline();
+    panel();
+  };
+  $("span").oninput = (e) =>
+    ($("spanValue").textContent = (+e.target.value).toFixed(2));
+  const set = (name, all = false) => {
+    const seconds = +$("span").value,
+      curve = $("curve").value;
+    change(() => {
+      index = i;
+      for (const item of all ? list.slice(1) : [c])
+        Object.assign(item, {
+          transition: name,
+          transitionSeconds: seconds,
+          transitionCurve: curve,
+        });
+      t = start + Math.min(duration(c), seconds) * 0.5;
+    });
+  };
+  $("span").onchange = $("curve").onchange = () =>
+    set(c.transition || "Dissolve");
+  on("everyJoin", () => set(c.transition || "None", true));
+  const tiles = [...document.querySelectorAll("[data-join]")];
+  tiles.forEach(
+    (el, k) =>
+      (el.onclick = () => {
+        set(transitions[k]);
+        preview();
+      }),
+  );
+  const a = new Image(),
+    b = new Image();
+  a.src = src(list[i - 1]).thumb;
+  b.src = src(c).thumb;
+  Promise.all([a.decode(), b.decode()])
+    .then(() =>
+      tiles.forEach((el, k) => {
+        if (!el.isConnected) return;
+        const ctx = el.firstElementChild.getContext("2d");
+        ctx.drawImage(b, 0, 0, 144, 86);
+        ctx.fillStyle = "#31659480";
+        ctx.fillRect(0, 0, 144, 86);
+        blend(ctx, a, transitions[k], 0.46);
+      }),
+    )
+    .catch(() => {});
+}
 function panel() {
   let c = current(),
     target = c,
@@ -1252,6 +1444,7 @@ function panel() {
   canvas.classList.toggle("moveable", tab === "Layers" || tab === "Text");
   $("section").textContent = tab;
   Object.keys(tabs).forEach((k) => $(k).classList.toggle("active", k === tab));
+  if (tab === "Transitions") return transitionPanel();
   if (tab === "Nodes") return graphPanel();
   if (tab === "Layers") return layerPanel();
   const range = (key, label, min, max, step = 1) =>
@@ -1332,6 +1525,7 @@ function panel() {
     s =
       picker("Import for AI Cut") +
       '<p>Pick highlights from your timeline. Auto keeps about half the footage, up to 30 seconds.</p><label>Target length<select id="seconds"><option value="0">Auto</option><option>3</option><option>6</option><option>10</option><option>15</option><option>30</option><option>60</option></select></label><label>Pacing<select id="pace"><option value="1.5">Fast · 1.5 s</option><option selected value="3">Balanced · 3 s</option><option value="6">Slow · 6 s</option></select></label>' +
+      '<label>Shot priority<select id="priority"><option>Balanced</option><option>Action</option><option>People</option><option>Details</option></select></label>' +
       action("analyze", "Find highlights", "primary") +
       "<small>Review shots before replacing the timeline. Analysis runs on this device.</small>" +
       "<h3>Scene detection</h3><small>Split the selected video at changes of shot. Keep the full duration.</small>" +
@@ -1887,6 +2081,7 @@ async function analyze() {
           n + " / " + expected + " frames sampled";
       },
       abort.signal,
+      $("priority").value,
     );
     if (abort.signal.aborted) return;
     const { shots, thumbs, faces, ai, count, fast } = result;
@@ -1904,6 +2099,15 @@ async function analyze() {
             ? "Lead with a face. Alternate detail shots and wider scenes, then return to the subject."
             : "Open wide, move into details and finish with a steady shot.") +
         "</p>" +
+        '<label>Transitions<select id="autoTransition">' +
+        transitions.map((name) => "<option>" + name + "</option>").join("") +
+        "</select></label>" +
+        '<label class="switch"><input id="hook" type="checkbox">Lead with the highest scoring shot</label>' +
+        (state.music?.beats?.length
+          ? '<label class="switch"><input id="beatMatch" type="checkbox">Trim cuts to nearby beats</label>'
+          : "<small>Analyze a soundtrack in Audio to enable beat matching.</small>") +
+        action("audition", "Preview cut") +
+        '<canvas id="reviewFrame" hidden></canvas><div id="suggestions">' +
         shots
           .map(
             (c, i) =>
@@ -1920,7 +2124,7 @@ async function analyze() {
               " s</span></label>",
           )
           .join("") +
-        "<small>Replaces the visual track. Titles and audio retain their current timing. Undo restores the sequence.</small>" +
+        "</div><small>Replaces the visual track. Titles and audio retain their current timing. Undo restores the sequence.</small>" +
         action(
           "apply",
           "Apply " + total(shots).toFixed(1) + " s cut",
@@ -1928,17 +2132,90 @@ async function analyze() {
         ),
     );
     const picks = [...box.querySelectorAll("[data-pick]")];
-    const chosen = () => shots.filter((_, i) => picks[i].checked);
-    for (const pick of picks)
-      pick.onchange = () => {
-        const list = chosen();
-        $("apply").disabled = !list.length;
-        $("apply").textContent = "Apply " + total(list).toFixed(1) + " s cut";
-      };
+    const chosen = () =>
+      arrange(
+        shots.filter((_, i) => picks[i].checked),
+        $("beatMatch")?.checked ? state.music : null,
+        $("autoTransition").value,
+        $("hook").checked,
+      );
+    const frame = $("reviewFrame"),
+      button = $("audition");
+    let saved, previewRaf;
+    function restoreOriginal() {
+      if (!saved) return;
+      cancelAnimationFrame(previewRaf);
+      stop();
+      state = saved.project;
+      t = saved.time;
+      saved = null;
+      frame.hidden = true;
+      button.textContent = "Preview cut";
+      paint(true);
+    }
+    function mirror() {
+      if (!box.open || !running || !frame.isConnected) return restoreOriginal();
+      frame.getContext("2d").drawImage(canvas, 0, 0, frame.width, frame.height);
+      previewRaf = requestAnimationFrame(mirror);
+    }
+    button.onclick = () => {
+      if (saved) return restoreOriginal();
+      const clips = chosen().list;
+      if (!clips.length) return;
+      saved = { project: state, time: t };
+      state = { ...state, clips };
+      t = 0;
+      frame.width = canvas.width / 2;
+      frame.height = canvas.height / 2;
+      frame.hidden = false;
+      button.textContent = "Stop preview";
+      try {
+        play();
+        mirror();
+        button.scrollIntoView({ block: "start" });
+      } catch (e) {
+        restoreOriginal();
+        $("status").textContent = e.message;
+      }
+    };
+    on("close", () => {
+      restoreOriginal();
+      box.close();
+    });
+    box.oncancel = restoreOriginal;
+    function update() {
+      restoreOriginal();
+      const { list, snapped } = chosen();
+      button.disabled = !list.length;
+      $("apply").disabled = !list.length;
+      $("apply").textContent = "Apply " + total(list).toFixed(1) + " s cut";
+      $("status").textContent =
+        list.length +
+        " shots" +
+        ($("beatMatch")?.checked ? " · " + snapped + " beat matches" : "");
+      for (const pick of picks) {
+        const orig = shots[+pick.dataset.pick],
+          n = list.findIndex((c) => c.order === orig.order);
+        const label = pick.closest("label");
+        label.style.order = n < 0 ? list.length : n;
+        label.querySelector("span").textContent =
+          (n >= 0 ? n + 1 + ". " : "") +
+          src(orig).name +
+          " · " +
+          orig.start.toFixed(2) +
+          " – " +
+          (list[n] || orig).end.toFixed(2) +
+          " s";
+      }
+    }
+    for (const el of [...picks, $("hook"), $("beatMatch"), $("autoTransition")])
+      if (el) el.onchange = update;
+    update();
     on("apply", () => {
+      restoreOriginal();
       box.close();
       change(() => {
-        state.clips = chosen();
+        state.clips = chosen().list;
         index = t = 0;
         tab = "Clip";
       });

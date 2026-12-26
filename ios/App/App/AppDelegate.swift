@@ -53,8 +53,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
               const timer = setInterval(() => {
                 if (!get('apply')) return;
                 clearInterval(timer);
+                get('hook').click();
+                get('autoTransition').value = 'Dissolve';
                 get('apply').click();
                 if (document.querySelectorAll('.clip').length < 2) return;
+                get('Transitions').click();
+                if (!document.querySelector('[data-join="1"][aria-pressed="true"]')) return;
+                document.querySelector('[data-join="2"]').click();
+                get('back').click();
+                if (!document.querySelector('[data-join="2"][aria-pressed="true"]')) return;
+                get('undo').click();
                 get('undo').click();
                 get('load').click();
               }, 100);

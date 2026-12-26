@@ -41,7 +41,8 @@ export function plan(frames, seconds, length) {
       end: start + width,
       speed,
       order: f.order,
-      fade: Math.min(0.12, width / speed / 6),
+      fade: 0,
+      transition: "None",
     });
     if (total(result) >= seconds - 0.001 || result.length >= 100) break;
   }
@@ -59,4 +60,65 @@ export function pacing(list, target, pace) {
     seconds / (seconds >= 1.2 ? 3 : seconds >= 0.5 ? 2 : 1),
   );
   return { seconds, length };
+}
+
+export function rankFrame({ face, m, light, detail }, mode) {
+  const action = Math.min(48, m),
+    texture = Math.min(detail, 30);
+  const exposure = Math.abs(light - 128) * 0.27;
+  const priority =
+    mode === "People"
+      ? 94
+      : mode === "Action"
+        ? 8
+        : mode === "Details"
+          ? 0
+          : 42;
+  const movement =
+    mode === "Details"
+      ? -action * 0.7
+      : mode === "Action"
+        ? action * 1.85
+        : action;
+  return (
+    (face ? priority : 0) +
+    movement +
+    texture * (mode === "Details" ? 2.3 : 1) -
+    exposure
+  );
+}
+
+// Shorten a shot only when a nearby beat falls inside its tail. Never
+// extend past the selected source range or snap past the end of the track.
+export function arrange(shots, music, style, hook) {
+  const list = shots.map((c) => ({ ...c }));
+  if (hook && list.length) {
+    const best = list.reduce((a, b) => (a.score >= b.score ? a : b));
+    list.splice(list.indexOf(best), 1);
+    list.unshift(best);
+  }
+  const beats = (music?.beats || [])
+    .filter((b) => b >= music.offset)
+    .map((b) => b - music.offset + music.delay);
+  let elapsed = 0,
+    snapped = 0;
+  list.forEach((c, i) => {
+    delete c.score;
+    c.transition = i ? style : "None";
+    c.transitionSeconds = Math.min(0.4, duration(c) * 0.35);
+    if (i + 1 < list.length) {
+      const end = elapsed + duration(c);
+      const beat = beats.findLast((b) => b <= end + 0.00001);
+      if (
+        beat !== undefined &&
+        end - beat <= Math.min(0.4, duration(c) * 0.27) &&
+        beat - elapsed >= 0.18
+      ) {
+        c.end = Math.min(c.end, c.start + (beat - elapsed) * c.speed);
+        snapped++;
+      }
+    }
+    elapsed += duration(c);
+  });
+  return { list, snapped };
 }
