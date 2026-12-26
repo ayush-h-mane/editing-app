@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { chromium, webkit, devices } from "playwright";
+import { preview } from "vite";
+
+const live = process.argv.includes("--live");
+const server = live
+  ? null
+  : await preview({
+      preview: { host: "127.0.0.1", port: 4257, strictPort: true },
+    });
+const url = live
+  ? "https://ayush-h-mane.github.io/editing-app/"
+  : "http://127.0.0.1:4257/";
+let desktop, phone;
+const errors = [];
+async function open(browser, settings = {}) {
+  const page = await browser.newPage({ ...settings, serviceWorkers: "block" });
+  page.setDefaultTimeout(20000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(url);
+  await page.locator("#guest").click();
+  return page;
+}
+try {
+  desktop = await chromium.launch({ channel: "chrome" });
+  const a = await open(desktop);
+  await a.click("#Text");
+  await a.click("#addText");
+  const caption = "Transfer · 🎬 <title>";
+  await a.fill("textarea", caption);
+  await a.click("#Layers");
+  await a.setInputFiles("#overlay", "public/icon192.png");
+  await a.waitForSelector(".overlayTrack");
+  await a.click("#setKey");
+  await a.click("#Nodes");
+  await a.selectOption("#kind", "Invert");
+  await a.click("#plusNode");
+  await a.click("#load");
+  const downloading = a.waitForEvent("download");
+  await a.click("#archive");
+  const artifact = await downloading;
+  const path = await artifact.path();
+  phone = await webkit.launch();
+  const b = await open(phone, devices["iPhone 13"]);
+  await b.click("#load");
+  const input = b.locator("dialog[open] #restoreProject");
+  await input.setInputFiles({
+    name: "broken.leaf",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("LEAF0001"),
+  });
+  await b.waitForSelector("#status:not(:empty)");
+  await b.waitForFunction(() =>
+    document.getElementById("status").textContent.includes("Invalid"),
+  );
+  await input.setInputFiles(path);
+  await b.waitForSelector("dialog", { state: "hidden" });
+  assert.equal(await b.locator(".overlayTrack").count(), 1);
+  await b.click("#Text");
+  assert.equal(await b.inputValue("textarea"), caption);
+  await b.click("#Layers");
+  assert.equal(await b.locator("[data-jump]").count(), 1);
+  await b.click("#Nodes");
+  assert.equal(await b.locator(".node").count(), 2);
+  await b.click("#fold");
+  await b.click("#undo");
+  assert.equal(await b.locator(".overlayTrack").count(), 0);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Chrome to mobile WebKit passed: invalid file recovery, caption, image, keyframe, node and Undo",
+  );
+} finally {
+  await phone?.close();
+  await desktop?.close();
+  await server?.close();
+}

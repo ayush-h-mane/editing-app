@@ -6,6 +6,16 @@ Open the folder button → Export editable project. Transfer the downloaded `.le
 
 These exports are unencrypted, even for device profiles. Only open trusted files. Media codecs must be supported on the receiving device. The project manifest is limited to 8 MiB and 500 media files.
 
+Run `node transfer-smoke.mjs` after building the website or add `--live` to test the hosted site. This test transfers an editable file from Chrome to mobile WebKit, exercises invalid-file recovery and verifies the restored title, image, keyframe, node and Undo.
+
+## iPhone with a Windows computer
+
+The private GitHub prerelease provides a standalone unsigned IPA. Download it to Files on the iPhone while signed into GitHub. An unsigned IPA cannot be launched directly. For personal testing, [AltStore Classic on Windows](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) is a third-party signing option. It requires Apple account authentication and a trusted connection to the iPhone. With AltServer running and AltStore installed, open My Apps, tap + and select the IPA. [Refresh personal installations before they expire](https://faq.altstore.io/altstore-classic/your-altstore). This route is untested on a physical device. Apple account credentials never belong in Spliceleaf or GitHub.
+
+## Android upgrades
+
+Use `npm run android` to build and sync the packaged editor. Android loads local assets directly. A migration worker retires older website caches without deleting IndexedDB drafts. When upgrading from a build with the old worker, close and reopen the app once if the old interface is still visible. Use `npm run build` to regenerate the web version with offline caching.
+
 ## Remove pauses
 
 Select an imported video on the base track and open Audio → Remove pauses from selected clip. Adjust the threshold and minimum pause, check the estimated duration removed and apply. Undo restores the full edit. This measures volume, so background music can hide pauses. It decodes up to 20 minutes of source audio in memory. Other layers and titles keep their original timestamps.
