@@ -48,6 +48,15 @@ try {
   });
   await a.waitForSelector("#clearLut");
   await a.locator("[data-key=lutMix]").press("ArrowLeft");
+  await a.click("#Effects");
+  await a.getByRole("button", { name: "Rain", exact: true }).click();
+  await a.click('[data-slot="1"]');
+  await a.getByRole("button", { name: "Glitch", exact: true }).click();
+  await a.click("#copy");
+  await a.click("#Transitions");
+  await a.getByRole("button", { name: "Diagonal", exact: true }).click();
+  await a.click("#back");
+  await a.selectOption("#curve", "Decelerate");
   await a.click("#load");
   const downloading = a.waitForEvent("download");
   await a.click("#archive");
@@ -98,12 +107,25 @@ try {
   assert.equal(await b.locator(".node").count(), 2);
   await b.click("#Color");
   assert.equal(await b.inputValue("[data-key=lutMix]"), "99");
+  await b.click("#Effects");
+  assert.equal(await b.innerText('[data-style][aria-pressed="true"]'), "Rain");
+  await b.click('[data-slot="1"]');
+  assert.equal(
+    await b.innerText('[data-style][aria-pressed="true"]'),
+    "Glitch",
+  );
+  await b.click("#Transitions");
+  assert.equal(
+    await b.innerText('[data-join][aria-pressed="true"]'),
+    "Diagonal",
+  );
+  assert.equal(await b.inputValue("#curve"), "Decelerate");
   await b.click("#fold");
   await b.click("#undo");
   assert.equal(await b.locator(".overlayTrack").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "Chrome to mobile WebKit passed: invalid file recovery, caption, image, keyframe, node and Undo",
+    "Chrome to mobile WebKit passed: invalid file recovery, caption, image, keyframe, node, stacked effects, transition, easing and Undo",
   );
 } finally {
   await phone?.close();
