@@ -1,5 +1,11 @@
 # Spliceleaf
 
+## Color grading with a 3D LUT
+
+Select a clip, open Color and import a .cube file. Adjust LUT strength or use Apply grade to all clips. The editor applies the table to base footage after channel adjustments and before the vignette, overlays, compositing nodes and titles. Preview, frame capture and video export share the same processing. CPU processing can reduce real-time playback and export frame rates on larger frames.
+
+Supported tables are RGB 3D grids with 2 to 33 samples per axis and optional DOMAIN_MIN and DOMAIN_MAX. The input limit is 4 MiB. Combined 1D shapers and 3D tables are unsupported. Drafts and .leaf projects embed the selected tables. Check that you have permission to share the LUT before transferring a project. Embedded tables count toward the project manifest limit.
+
 ## Move an editable project between devices
 
 Open the folder button → Export editable project. Transfer the downloaded `.leaf` file to the other device and use the folder button → Open a .leaf project. Save to create a local draft. Undo restores the previous edit. The file includes the original media used by the timeline, even the trimmed portions, plus titles, grades, nodes, keyframes and audio settings. Unused library items and account details stay behind.
@@ -32,7 +38,9 @@ The script authorizes Xcode to register that device, create a development provis
 
 ## Configure hosted authentication
 
-Use a dedicated Supabase project named `spliceleaf`. The management script replaces that project's site URL, redirect list and Google, Apple and Twilio SMS settings, enables signup and disables automatic phone confirmation. It does not register developer accounts. Register the Supabase callback `https://<project-ref>.supabase.co/auth/v1/callback` with both Google and Apple. Use a verified Twilio Messaging Service with authorized senders. Set SMS limits and allowed countries before enabling traffic.
+To provision providers independently, set VITE_AUTH_PROVIDERS in the administrator process and in the build environment (GitHub repository variable for Pages and iPhone). For example, `google,phone` configures Google and SMS without requiring Apple credentials. The setup command only writes the listed provider settings. Unlisted providers may still be enabled on the server, but the editor hides their controls. Leaving the list blank selects all three. Cloud email codes remain available separately and require an email OTP template. This setting has no effect in device-only mode.
+
+Use a dedicated Supabase project named `spliceleaf`. The management script replaces that project's site URL, redirect list and selected provider settings, enables signup and disables automatic phone confirmation when configuring SMS. It does not register developer accounts. Register the Supabase callback `https://<project-ref>.supabase.co/auth/v1/callback` with both Google and Apple. Use a verified Twilio Messaging Service with authorized senders. Set SMS limits and allowed countries before enabling traffic.
 
 Supply these process environment variables only to the local administrator script through a secret manager.
 
@@ -41,13 +49,13 @@ Supply these process environment variables only to the local administrator scrip
 - APPLE_SERVICES_ID plus either APPLE_CLIENT_SECRET or the local Sign in with Apple key settings APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_P8_PATH. The key path takes precedence. Keep the registered .p8 outside the repository. The local setup script signs a 150-day client JWT in memory. Rerun setup before it expires. This key is separate from iPhone app signing.
 - TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_MESSAGING_SERVICE_SID
 
-Run `node scripts/setup-auth.mjs` for a read-only project check. Add `--apply` to write the provider settings and check public availability. Only the two VITE variables belong in GitHub Actions variables. Redeploy Pages and rebuild mobile apps. Validate real consent, SMS delivery and returning-user sessions separately. Provider flags alone cannot verify those interactions.
+Run `node scripts/setup-auth.mjs` for a read-only project check. Add `--apply` to write the provider settings and check public availability. Only the public VITE variables belong in GitHub Actions variables. Redeploy Pages and rebuild mobile apps. Validate real consent, SMS delivery and returning-user sessions separately. Provider flags alone cannot verify those interactions.
 
 ## Install on iPhone
 
 Open [Spliceleaf in Safari](https://ayush-h-mane.github.io/editing-app/), tap Share → Add to Home Screen, enable Open as Web App if shown, then tap Add. Launch from the new icon while online and allow the first download (about 124 MiB including AI assets) to finish before using it offline. Create your device profile in the installed app. Safari and the Home Screen app may have separate storage. Export important projects before clearing data.
 
-The public site serves only the compiled web build from GitHub Pages. The native device build has a separate signing workflow. For hosted sign-in, allow the exact redirect `https://ayush-h-mane.github.io/editing-app/` in Supabase. Set the same two public repository variables described below for both Pages and iPhone, then rerun the workflows. Never place provider secrets in the web build.
+The public site serves only the compiled web build from GitHub Pages. The native device build has a separate signing workflow. For hosted sign-in, allow the exact redirect `https://ayush-h-mane.github.io/editing-app/` in Supabase. Set the same public repository variables described below for both Pages and iPhone, then rerun the workflows. Never place provider secrets in the web build.
 
 Run `node pages-smoke.mjs` with Chrome installed and `node pages-smoke.mjs --webkit` after `npx playwright install webkit`. Each run downloads the deployed build in a fresh mobile browser context and tests standalone metadata, touch controls, service worker scope, offline reopening and cached assets.
 

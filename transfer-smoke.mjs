@@ -35,6 +35,16 @@ try {
   await a.click("#Nodes");
   await a.selectOption("#kind", "Invert");
   await a.click("#plusNode");
+  await a.click("#Color");
+  await a.setInputFiles("#cube", {
+    name: "swap.cube",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      "LUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1",
+    ),
+  });
+  await a.waitForSelector("#clearLut");
+  await a.locator("[data-key=lutMix]").press("ArrowLeft");
   await a.click("#load");
   const downloading = a.waitForEvent("download");
   await a.click("#archive");
@@ -62,6 +72,8 @@ try {
   assert.equal(await b.locator("[data-jump]").count(), 1);
   await b.click("#Nodes");
   assert.equal(await b.locator(".node").count(), 2);
+  await b.click("#Color");
+  assert.equal(await b.inputValue("[data-key=lutMix]"), "99");
   await b.click("#fold");
   await b.click("#undo");
   assert.equal(await b.locator(".overlayTrack").count(), 0);

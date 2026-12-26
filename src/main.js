@@ -1,8 +1,9 @@
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
-import { cloudLogin, identity } from "./providers.js";
+import { cloudLogin, identity, providerList } from "./providers.js";
 import { speechCuts } from "./silence.js";
 import { pack, unpack } from "./archive.js";
+import { compileLut } from "./lut.js";
 import { Workflow } from "lucide";
 import { vault, signedIn, login } from "./vault.js";
 import { match, processFrame, cueList } from "./studio.js";
@@ -369,7 +370,7 @@ function draw(baseOnly = false) {
     g.drawImage(scenic, 0, 0);
   }
   g.restore();
-  grade(g, c);
+  grade(g, c, c.lut && c.lut !== "none" ? state.luts?.[c.lut] : null);
   if (baseOnly === true) return;
   if ($("histogram") && !recorder) scope($("histogram"), canvas);
   for (const layer of layers()) {
@@ -691,6 +692,12 @@ $("tracks").onclick = (e) => {
   }
 };
 function refresh() {
+  if (state.luts) {
+    const used = new Set(state.clips.map((c) => c.lut));
+    for (const id of Object.keys(state.luts))
+      if (!used.has(id)) delete state.luts[id];
+    if (!Object.keys(state.luts).length) delete state.luts;
+  }
   index = clamp(index, 0, Math.max(0, state.clips.length - 1));
   textIndex = clamp(textIndex, 0, Math.max(0, state.texts.length - 1));
   t = clamp(t, 0, end());
@@ -1251,6 +1258,14 @@ function panel() {
       range("shadows", "Shadows", -90, 90) +
       range("highlights", "Highlights", -90, 90) +
       range("vignette", "Vignette", 0, 100) +
+      '<label>Import 3D LUT (.cube)<input id="cube" type="file" accept=".cube,text/plain"></label>' +
+      (state.luts?.[c.lut]
+        ? "<small>" +
+          esc(state.luts[c.lut].name) +
+          "</small>" +
+          range("lutMix", "LUT strength (%)", 0, 100) +
+          action("clearLut", "Remove LUT")
+        : "") +
       action("copyGrade", "Apply grade to all clips") +
       action("neutral", "Reset grade");
     s =
@@ -1397,6 +1412,8 @@ function panel() {
     }),
   );
   const neutral = {
+    lut: "none",
+    lutMix: 100,
     brightness: 100,
     contrast: 100,
     saturate: 100,
@@ -1410,6 +1427,37 @@ function panel() {
     vignette: 0,
   };
   bind("neutral", () => change(() => Object.assign(c, neutral)));
+  bind("clearLut", () =>
+    change(() => {
+      c.lut = "none";
+      c.lutMix = 100;
+    }),
+  );
+  if ($("cube"))
+    $("cube").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      stop();
+      try {
+        if (file.size > 4 * 1024 * 1024)
+          throw Error("Choose a .cube file under 4 MiB");
+        const table = { name: file.name, text: await file.text() };
+        compileLut(table);
+        if (!e.target.isConnected || current() !== c) return;
+        change(() => {
+          const id =
+            Object.keys(state.luts ?? {}).find(
+              (key) => state.luts[key].text === table.text,
+            ) ?? crypto.randomUUID();
+          (state.luts ??= {})[id] = table;
+          c.lut = id;
+          c.lutMix = 100;
+        });
+      } catch (error) {
+        e.target.value = "";
+        toast(error.message);
+      }
+    };
   bind("copyGrade", () =>
     change(() => {
       for (const item of state.clips)
@@ -2369,6 +2417,9 @@ function localAccount() {
 }
 
 const cloud = auth ? cloudLogin(auth, native, Browser) : null;
+const enabledProviders = auth
+  ? providerList(import.meta.env.VITE_AUTH_PROVIDERS)
+  : [];
 let cloudUser = null;
 function completeLogin() {
   localStorage.removeItem("guest");
@@ -2397,9 +2448,15 @@ async function account() {
     "Sign in or sign up",
     logo +
       "<p>New here? Your first successful sign-in creates your account. Save any guest edits first.</p>" +
-      action("google", "Continue with Google") +
-      action("apple", "Sign in with Apple") +
-      '<label>Phone with country code or email<input id="identity" type="text" autocomplete="username" placeholder="+91… or your@email.com"></label>' +
+      (enabledProviders.includes("google")
+        ? action("google", "Continue with Google")
+        : "") +
+      (enabledProviders.includes("apple")
+        ? action("apple", "Sign in with Apple")
+        : "") +
+      (enabledProviders.includes("phone")
+        ? '<label>Phone with country code or email<input id="identity" type="text" autocomplete="username" placeholder="+91… or your@email.com"></label>'
+        : '<label>Email<input id="identity" type="email" autocomplete="email" placeholder="your@email.com"></label>') +
       action("send", "Send login code", "primary") +
       action("guest", "Continue as guest"),
   );
@@ -2426,10 +2483,12 @@ async function account() {
         el.disabled = false;
       }
     });
-  for (const provider of ["google", "apple"])
+  for (const provider of enabledProviders.filter((name) => name !== "phone"))
     run(provider, () => cloud.start(provider));
   run("send", async () => {
     const data = identity($("identity").value);
+    if (data.phone && !enabledProviders.includes("phone"))
+      throw Error("Enter an email address.");
     await cloud.send(data);
     modal(
       "Enter your code",

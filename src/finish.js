@@ -1,4 +1,5 @@
 import { clamp } from "./core.js";
+import { applyLut, compileLut } from "./lut.js";
 export function inspectAudio(samples, rate) {
   const hop = Math.max(1, Math.round(rate * 0.025)),
     energy = [],
@@ -50,17 +51,22 @@ export function curve(c, channel) {
     );
   });
 }
-export function grade(g, c) {
+export function grade(g, c, table) {
   const { width: w, height: h } = g.canvas;
-  if (c.shadows || c.highlights || c.warmth || c.exposure) {
+  const adjust = c.shadows || c.highlights || c.warmth || c.exposure;
+  const lut = table && c.lutMix !== 0 && compileLut(table);
+  if (adjust || lut) {
     const image = g.getImageData(0, 0, w, h),
       p = image.data;
-    const [r, green, b] = [0, 1, 2].map((i) => curve(c, i));
-    for (let i = 0; i < p.length; i += 4) {
-      p[i] = r[p[i]];
-      p[i + 1] = green[p[i + 1]];
-      p[i + 2] = b[p[i + 2]];
+    if (adjust) {
+      const [r, green, b] = [0, 1, 2].map((i) => curve(c, i));
+      for (let i = 0; i < p.length; i += 4) {
+        p[i] = r[p[i]];
+        p[i + 1] = green[p[i + 1]];
+        p[i + 2] = b[p[i + 2]];
+      }
     }
+    if (lut) applyLut(p, lut, (c.lutMix ?? 100) / 100);
     g.putImageData(image, 0, 0);
   }
   if (c.vignette) {

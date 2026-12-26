@@ -1,4 +1,5 @@
 import { loadEnv } from "vite";
+import { readyFor } from "../src/providers.js";
 import { pathToFileURL } from "node:url";
 
 export function status(settings) {
@@ -48,9 +49,10 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    const result = await check(loadEnv("production", process.cwd(), "VITE_"));
+    const config = loadEnv("production", process.cwd(), "VITE_");
+    const result = await check(config);
     console.table(result);
-    if (Object.values(result).includes(false)) process.exitCode = 1;
+    if (!readyFor(config, result)) process.exitCode = 1;
     else
       console.log(
         "Provider flags enabled. Live sign-ins and SMS delivery still require device verification.",

@@ -1,3 +1,4 @@
+import { compileLut } from "./lut.js";
 // A fixed-size prefix, bounded JSON manifest, then unmodified media bytes.
 const magic = "LEAF0001";
 const maxHeader = 8 * 1024 * 1024;
@@ -38,6 +39,7 @@ function validate(state, media) {
         "nodes",
         "output",
         "mix",
+        "luts",
       ].includes(k),
     ),
   );
@@ -66,8 +68,30 @@ function validate(state, media) {
     );
   };
   valid(list(state.clips, 10000).length > 0);
+  if (state.luts !== undefined) {
+    valid(
+      state.luts &&
+        typeof state.luts === "object" &&
+        !Array.isArray(state.luts),
+    );
+    for (const [id, table] of Object.entries(state.luts)) {
+      valid(
+        /^[a-f0-9-]{36}$/.test(id) &&
+          typeof table?.name === "string" &&
+          table.name.length <= 1024,
+      );
+      compileLut(table);
+    }
+  }
   for (const c of state.clips) {
     span(c);
+    if (c.lut !== undefined && c.lut !== "none")
+      valid(
+        Object.hasOwn(state.luts ?? {}, c.lut) &&
+          Number.isFinite(c.lutMix) &&
+          c.lutMix >= 0 &&
+          c.lutMix <= 100,
+      );
     valid(
       ["image", "video"].includes(ids.get(c.id)) &&
         c.end > c.start &&

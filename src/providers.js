@@ -1,4 +1,20 @@
 export const redirect = "studio.spliceleaf.editor://auth/callback";
+export function providerList(value) {
+  const supported = ["google", "apple", "phone"];
+  if (!value?.trim()) return supported;
+  const names = value.split(",").map((name) => name.trim().toLowerCase());
+  if (names.some((name) => !supported.includes(name)))
+    throw Error("VITE_AUTH_PROVIDERS must list google, apple or phone");
+  return [...new Set(names)];
+}
+export function readyFor(config, flags) {
+  return (
+    flags.signup &&
+    providerList(config.VITE_AUTH_PROVIDERS).every(
+      (name) => flags[name] === true,
+    )
+  );
+}
 export function identity(raw) {
   const value = raw.trim();
   if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) return { email: value };
@@ -41,7 +57,9 @@ export function cloudLogin(auth, native, browser) {
           provider,
           options: {
             skipBrowserRedirect: true,
-            redirectTo: native ? redirect : location.origin + import.meta.env.BASE_URL,
+            redirectTo: native
+              ? redirect
+              : location.origin + import.meta.env.BASE_URL,
           },
         }),
       );

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { provision } from "./setup-auth.mjs";
+import { readyFor, providerList } from "../src/providers.js";
 
 const env = {
   SUPABASE_PROJECT_REF: "a".repeat(20),
@@ -15,6 +16,41 @@ const env = {
   TWILIO_MESSAGING_SERVICE_SID: "MG" + "0".repeat(32),
   TWILIO_AUTH_TOKEN: "test-only",
 };
+test("single provider setup leaves the other providers untouched", async () => {
+  for (const name of ["google", "apple", "phone"]) {
+    const cfg = { ...env, VITE_AUTH_PROVIDERS: name };
+    if (name !== "apple") delete cfg.APPLE_CLIENT_SECRET;
+    if (name !== "google") delete cfg.GOOGLE_CLIENT_ID;
+    if (name !== "phone") delete cfg.TWILIO_ACCOUNT_SID;
+    const flags = await provision(
+      cfg,
+      async (url, opts) => {
+        if (opts.method === "PATCH") {
+          const patch = JSON.parse(opts.body);
+          assert.deepEqual(
+            Object.keys(patch).filter(
+              (key) => key.startsWith("external_") && key.endsWith("_enabled"),
+            ),
+            ["external_" + name + "_enabled"],
+          );
+          assert.equal("sms_twilio_auth_token" in patch, name === "phone");
+          return Response.json({});
+        }
+        if (url instanceof URL)
+          return Response.json({
+            external: { [name]: true },
+            disable_signup: false,
+          });
+        return Response.json({ name: "spliceleaf" });
+      },
+      true,
+    );
+    assert.equal(readyFor(cfg, flags), true);
+    assert.equal(readyFor(env, flags), false);
+    assert.equal(readyFor(cfg, { ...flags, signup: false }), false);
+  }
+  assert.throws(() => providerList("apple,unknown"));
+});
 test("refuse incomplete credentials and unrelated projects before writing", async () => {
   await assert.rejects(
     provision({ ...env, APPLE_CLIENT_SECRET: "" }, assert.fail, true),
