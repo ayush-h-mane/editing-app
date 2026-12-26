@@ -9,11 +9,6 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Start an iPhone simulator while compiling
-        run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(d["udid"] for k,v in reversed(list(json.load(sys.stdin)["devices"].items())) if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
-          xcrun simctl boot "$device"
-          echo "SIM_DEVICE=$device" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -32,7 +27,7 @@ jobs:
       - name: Launch and exercise the timeline in WebKit
         run: |
           set -euo pipefail
-          device="$SIM_DEVICE"
+          device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(d["udid"] for k,v in reversed(list(json.load(sys.stdin)["devices"].items())) if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$RUNNER_TEMP/Derived/Build/Products/Debug-iphonesimulator/App.app"
           xcrun simctl launch "$device" studio.spliceleaf.editor --studio-test

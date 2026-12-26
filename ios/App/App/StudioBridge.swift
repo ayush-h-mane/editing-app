@@ -17,7 +17,9 @@ public final class StudioAppleLogin: CAPPlugin, CAPBridgedPlugin,
     ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
     public let identifier = "StudioAppleLogin"
     public let jsName = "StudioAppleLogin"
-    public let pluginMethods = [CAPPluginMethod(name: "authorize", returnType: CAPPluginReturnPromise)]
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "authorize", returnType: CAPPluginReturnPromise)
+    ]
     private var pending: CAPPluginCall?
     private var controller: ASAuthorizationController?
     private var anchor: UIWindow?
