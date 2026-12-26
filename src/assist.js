@@ -1,6 +1,6 @@
-import { plan, pacing, rankFrame } from "./core.js";
+import { plan, pacing, rankFrame, highlightBins } from "./core.js";
 import { vista } from "./demo.js";
-import { waitFor } from "./scenes.js";
+import { waitFor, difference } from "./scenes.js";
 let loading;
 const luma = (pixels, i) =>
   pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
@@ -23,6 +23,7 @@ export async function analyze(
   progress,
   signal,
   mode,
+  sceneAware = true,
 ) {
   let frames = [],
     count = 0;
@@ -87,6 +88,7 @@ export async function analyze(
                 Math.abs(prev[j + 2] - data[j + 2])) /
               3;
         }
+        const boundary = sceneAware && !!prev && difference(prev, data) > 0.27;
         prev = data;
         let face = 0;
         try {
@@ -96,12 +98,14 @@ export async function analyze(
         }
         if (expected <= 240 || k % Math.ceil(samples / 10) === 0)
           thumbs.set(count, ctx.canvas.toDataURL("image/jpeg", 0.65));
-        const m = motion / 8160;
+        // A hard cut is a change of shot, not subject movement.
+        const m = boundary ? 0 : motion / 8160;
         frames.push({
           c,
           t,
           order: count,
           face,
+          boundary,
           m,
           score: rankFrame(
             { face, m, light: light / 8160, detail: detail / 4080 },
@@ -116,10 +120,12 @@ export async function analyze(
       }
     }
   }
+  if (sceneAware) highlightBins(frames);
   const shots = plan(frames, settings.seconds, settings.length);
   for (const shot of shots) shot.score = frames[shot.order - 1].score;
   return {
     shots,
+    scenes: new Set(frames.map((f) => f.bin)).size,
     thumbs,
     faces: frames.filter((f) => f.face).length,
     ai: !!detector,

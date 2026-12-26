@@ -25,8 +25,9 @@ export function speechCuts(clip, audio, db = -40, gap = 0.5) {
   }
   if (runs.length > 200)
     throw Error("Too many cuts. Increase the minimum pause.");
-  return runs.map(({ start, end }) => ({
+  return runs.map(({ start, end }, i) => ({
     ...structuredClone(clip),
+    ...(i ? { transition: "None" } : {}),
     start: start - from < gap * rate ? clip.start : start / rate - 0.12,
     end: to - end < gap * rate ? clip.end : end / rate + 0.12,
   }));

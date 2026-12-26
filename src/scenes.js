@@ -44,7 +44,14 @@ export function segments(clip, times) {
     ),
     clip.end,
   ];
-  return bounds.slice(1).map((end, i) => ({ ...clip, start: bounds[i], end }));
+  return bounds
+    .slice(1)
+    .map((end, i) => ({
+      ...clip,
+      transition: i ? "None" : clip.transition,
+      start: bounds[i],
+      end,
+    }));
 }
 
 export function waitFor(video, event, signal, begin) {

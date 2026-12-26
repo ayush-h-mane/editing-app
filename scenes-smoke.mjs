@@ -78,6 +78,12 @@ try {
     await p.waitForSelector("#apply");
     const picks = p.locator("[data-pick]");
     assert((await picks.count()) >= 2);
+    assert((await p.innerText("dialog")).includes("3 scenes"));
+    const first = picks.first().locator("..");
+    await first.getByRole("button", { name: "Move shot later" }).click();
+    assert.equal(await first.evaluate((el) => el.style.order), "1");
+    await first.getByRole("button", { name: "Move shot earlier" }).click();
+    assert.equal(await first.evaluate((el) => el.style.order), "0");
     await p.check("#hook");
     await p.selectOption("#autoTransition", "Zoom");
     await p.click("#audition");

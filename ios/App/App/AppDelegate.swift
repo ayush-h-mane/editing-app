@@ -33,11 +33,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
               get('guest').click();
               for (const tab of ['Filters','Effects','Animate']) {
                 get(tab).click();
-                const tile = document.querySelector('[data-style="1"]');
+                const selector = '[data-style="' + ({Filters:21,Effects:21,Animate:16})[tab] + '"]';
+                const tile = document.querySelector(selector);
                 if (!tile) return 'FAIL ' + tab;
                 tile.click();
                 get('back').click();
-                if (document.querySelector('[data-style="1"]')?.getAttribute('aria-pressed') !== 'true') return 'FAIL applying ' + tab;
+                if (document.querySelector(selector)?.getAttribute('aria-pressed') !== 'true') return 'FAIL applying ' + tab;
                 get('undo').click();
               }
               get('Text').click();
@@ -53,15 +54,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
               const timer = setInterval(() => {
                 if (!get('apply')) return;
                 clearInterval(timer);
+                const reorder=document.querySelector('#suggestions button:not(:disabled)');
+                if (!reorder) return;
+                reorder.click();
                 get('hook').click();
                 get('autoTransition').value = 'Dissolve';
                 get('apply').click();
                 if (document.querySelectorAll('.clip').length < 2) return;
                 get('Transitions').click();
                 if (!document.querySelector('[data-join="1"][aria-pressed="true"]')) return;
-                document.querySelector('[data-join="2"]').click();
+                const oldLength = get('length').textContent;
+                document.querySelector('[data-join="0"]').click();
+                if (get('length').textContent === oldLength) return;
+                get('undo').click();
+                document.querySelector('[data-join="16"]').click();
                 get('back').click();
-                if (!document.querySelector('[data-join="2"][aria-pressed="true"]')) return;
+                if (!document.querySelector('[data-join="16"][aria-pressed="true"]')) return;
                 get('undo').click();
                 get('undo').click();
                 get('load').click();

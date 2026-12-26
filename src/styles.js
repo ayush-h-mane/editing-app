@@ -22,6 +22,14 @@ const palettes = {
   Chrome: [0x0a1520, 0xeafaff, 0.43, 1.46],
   Faded: [0x433934, 0xfff2d3, 0.72, 0.96],
   Electric: [0x160032, 0xffedff, 1.72, 1.36],
+  Copper: [0x112733, 0xffb481, 0.92, 1.21, 0xa76c4c],
+  Silver: [0x0d1420, 0xfffaed, 0, 1.31, 0x91938c],
+  Daybreak: [0x261f4a, 0xffefae, 0.87, 1.05, 0xec8d72],
+  Marine: [0x071022, 0xfbf4da, 0.86, 1.28, 0x398e95],
+  Cobalt: [0x16163d, 0xe6f3ff, 1.15, 1.09, 0x4456a8],
+  Olive: [0x081f18, 0xffebc1, 0.68, 1.21, 0x888c4d],
+  Peach: [0x492535, 0xfffdde, 0.88, 0.94, 0xf5a883],
+  Twilight: [0x070f34, 0xffced6, 1.13, 1.24, 0x94468a],
 };
 export const filters = ["None", ...Object.keys(palettes)];
 export const effects = [
@@ -46,6 +54,14 @@ export const effects = [
   "Glitch",
   "Rain",
   "Soft focus",
+  "Tilt shift",
+  "Radial blur",
+  "Split field",
+  "Anamorphic",
+  "Posterize",
+  "Edge ink",
+  "Heat haze",
+  "Bokeh",
 ];
 export const motions = [
   "None",
@@ -64,6 +80,12 @@ export const motions = [
   "Vertigo",
   "Pendulum",
   "Swing zoom",
+  "Ken Burns",
+  "Crane",
+  "Rack zoom",
+  "Figure eight",
+  "Snap pan",
+  "Breathing",
 ];
 export const entrances = [
   "None",
@@ -81,19 +103,27 @@ export const entrances = [
   "Tilt",
   "Curtain",
   "Snap",
+  "Fold",
+  "Elastic",
+  "Swing",
+  "Diamond",
+  "Flip up",
+  "Sweep",
 ];
 export function tone(g, name, amount) {
   if (!Object.hasOwn(palettes, name) || !amount) return;
-  const [dark, light, sat, contrast] = palettes[name];
+  const [dark, light, sat, contrast, mid] = palettes[name];
   const img = g.getImageData(0, 0, g.canvas.width, g.canvas.height),
     d = img.data;
   const table = [16, 8, 0].map((shift) => {
     const a = (dark >> shift) & 255,
       b = (light >> shift) & 255;
-    return Uint8ClampedArray.from(
-      { length: 256 },
-      (_, i) => a + (b - a) * clamp((i / 255 - 0.5) * contrast + 0.5, 0, 1),
-    );
+    return Uint8ClampedArray.from({ length: 256 }, (_, i) => {
+      const x = clamp((i / 255 - 0.5) * contrast + 0.5, 0, 1);
+      if (mid === undefined) return a + (b - a) * x;
+      const m = (mid >> shift) & 255;
+      return a * (1 - x) ** 2 + 2 * x * (1 - x) * m + b * x * x;
+    });
   });
   for (let i = 0; i < d.length; i += 4) {
     const y = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
@@ -109,9 +139,10 @@ export function tone(g, name, amount) {
 
 export function animate(g, c, t, duration) {
   const { width: w, height: h } = g.canvas;
-  const p = t / duration,
+  const u0 = t / duration;
+  const p = c.smoothMotion ? u0 * u0 * (3 - 2 * u0) : u0,
     a = (c.motionMix ?? 65) / 100,
-    r = t * 2 * Math.PI;
+    r = t * 2 * Math.PI * (c.motionRate ?? 1);
   const transform = (scale, x = 0, y = 0, angle = 0) => {
     g.translate(w * (0.5 + x), h * (0.5 + y));
     g.rotate(angle);
@@ -119,6 +150,41 @@ export function animate(g, c, t, duration) {
     g.translate(-w / 2, -h / 2);
   };
   switch (c.motion) {
+    case "Ken Burns":
+      transform(
+        1 + a * (0.12 + 0.42 * p),
+        a * (0.04 - 0.24 * p),
+        a * (0.12 * p - 0.04),
+      );
+      break;
+    case "Crane":
+      transform(
+        1 + 0.43 * a,
+        0.11 * a * Math.sin(p * Math.PI),
+        0.2 * a * Math.cos(p * Math.PI),
+      );
+      break;
+    case "Rack zoom":
+      transform(1 + (0.58 * a * (1 + Math.tanh(12 * (p - 0.5)))) / 2);
+      break;
+    case "Figure eight":
+      transform(
+        1 + 0.27 * a,
+        0.12 * a * Math.sin(0.27 * r),
+        0.09 * a * Math.sin(0.54 * r),
+      );
+      break;
+    case "Snap pan":
+      transform(
+        1 + 0.55 * a,
+        a *
+          0.23 *
+          (Math.tanh(30 * (p - 0.25)) - Math.tanh(30 * (p - 0.75)) - 1),
+      );
+      break;
+    case "Breathing":
+      transform(1 + 0.065 * a * (1 - Math.cos(0.32 * r)));
+      break;
     case "Dolly rise":
     case "Dolly fall":
       transform(
@@ -200,6 +266,41 @@ export function animate(g, c, t, duration) {
     if (elapsed >= span || span <= 0) continue;
     const u = 1 - elapsed / span;
     switch (style) {
+      case "Fold":
+        g.transform(1 - u, 0, 0.22 * u, 1, 0, 0);
+        g.globalAlpha *= 1 - u;
+        break;
+      case "Elastic":
+        transform(1 - u ** 3 * Math.cos(16 * (1 - u)));
+        break;
+      case "Swing":
+        g.translate(w / 2, 0);
+        g.rotate(dir * u * u * Math.PI * 0.48);
+        g.translate(-w / 2, 0);
+        g.globalAlpha *= 1 - u * u;
+        break;
+      case "Diamond":
+        g.beginPath();
+        g.moveTo(w / 2, h * (u - 0.5));
+        g.lineTo(w * (1.5 - u), h / 2);
+        g.lineTo(w / 2, h * (1.5 - u));
+        g.lineTo(w * (u - 0.5), h / 2);
+        g.closePath();
+        g.clip();
+        break;
+      case "Flip up":
+        g.translate(0, h * u);
+        g.scale(1, 1 - u);
+        break;
+      case "Sweep":
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.lineTo(w * 1.4 * (1 - u), 0);
+        g.lineTo(w * (1 - 1.4 * u), h);
+        g.lineTo(0, h);
+        g.closePath();
+        g.clip();
+        break;
       case "Stretch":
         g.translate((w * u) / 2, 0);
         g.scale(1 - u, 1);
@@ -265,6 +366,44 @@ export function fx(g, name, a, t) {
     g.fillRect(0, 0, w, h);
   };
   switch (name) {
+    case "Edge ink":
+    case "Posterize": {
+      const im = g.getImageData(0, 0, w, h),
+        d = im.data;
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          if (name === "Posterize") {
+            const steps = 2 + Math.round(14 * (1 - a));
+            for (let k = 0; k < 3; k++)
+              d[i + k] = (Math.round((d[i + k] * steps) / 255) * 255) / steps;
+          } else if (x < w - 1 && y < h - 1) {
+            let gradient = 0;
+            for (let k = 0; k < 3; k++)
+              gradient +=
+                Math.abs(d[i + k] - d[i + 4 + k]) +
+                Math.abs(d[i + k] - d[i + 4 * w + k]);
+            const gain = 1 - a * Math.min(1, gradient / 165);
+            for (let k = 0; k < 3; k++) d[i + k] *= gain;
+          }
+        }
+      g.putImageData(im, 0, 0);
+      break;
+    }
+    case "Bokeh": {
+      g.globalCompositeOperation = "screen";
+      g.globalAlpha = a * 0.42;
+      for (let i = 1; i <= 18; i++) {
+        const x = w * (((i * 0.618) % 1) + 0.08 * Math.sin(t * 0.25 + i)),
+          y = h * (1.16 - 1.32 * ((i * 0.355 + t * 0.035) % 1));
+        const rad = Math.min(w, h) * (0.024 + 0.009 * (i % 8));
+        g.fillStyle = ["#e8a435", "#f2649d", "#42cce2"][i % 3];
+        g.beginPath();
+        g.arc(x, y, rad, 0, Math.PI * 2);
+        g.fill();
+      }
+      break;
+    }
     case "Film grain":
     case "Solarize":
     case "RGB split": {
@@ -384,6 +523,68 @@ export function fx(g, name, a, t) {
         buffer.height = bh;
       }
       buffer.getContext("2d").drawImage(g.canvas, 0, 0, bw, bh);
+      if (name === "Anamorphic") {
+        g.globalCompositeOperation = "screen";
+        g.globalAlpha = 0.14 * a;
+        for (let i = -8; i <= 8; i++) g.drawImage(buffer, i * w * 0.032, 0);
+        g.globalAlpha = 0.42 * a;
+        const y = h * (0.48 + 0.1 * Math.sin(t * 0.9));
+        const flare = g.createLinearGradient(
+          0,
+          y - h * 0.035,
+          0,
+          y + h * 0.035,
+        );
+        flare.addColorStop(0, "transparent");
+        flare.addColorStop(0.5, "#598fff");
+        flare.addColorStop(1, "transparent");
+        g.fillStyle = flare;
+        g.fillRect(0, y - h * 0.035, w, h * 0.07);
+      }
+      if (name === "Split field") {
+        g.drawImage(buffer, 0, 0, w / 2, h, w / 2, 0, w / 2, h);
+        g.drawImage(buffer, w / 2, 0, w / 2, h, 0, 0, w / 2, h);
+      }
+      if (name === "Radial blur") {
+        g.globalAlpha = 0.16 * a;
+        for (let i = 1; i <= 9; i++) {
+          const z = i * 0.014 * a;
+          g.drawImage(
+            buffer,
+            (-w * z) / 2,
+            (-h * z) / 2,
+            w * (1 + z),
+            h * (1 + z),
+          );
+        }
+      }
+      if (name === "Heat haze") {
+        for (let y = 0; y < h; y += 4) {
+          const dx = w * 0.012 * a * Math.sin((y / h) * 39 + t * 3.5);
+          g.drawImage(buffer, 0, y, w, 4, dx, y, w, 4);
+        }
+      }
+      if (name === "Tilt shift") {
+        for (let i = 0; i < 14; i++) {
+          const y = (h * i) / 14,
+            k = Math.abs((i + 0.5) / 7 - 1);
+          if (k < 0.28) continue;
+          g.globalAlpha = 0.27 * a * k;
+          g.save();
+          g.beginPath();
+          g.rect(0, y, w, h / 14);
+          g.clip();
+          for (let j = 0; j < 8; j++) {
+            const distance = h * 0.018 * k * k * (1 + (j % 3));
+            g.drawImage(
+              buffer,
+              Math.cos(2.4 * j) * distance,
+              Math.sin(2.4 * j) * distance,
+            );
+          }
+          g.restore();
+        }
+      }
       if (name === "Glitch") {
         const n = Math.floor(t * 10);
         for (let i = 0; i < 9; i++) {

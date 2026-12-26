@@ -797,3 +797,23 @@ nav #Transitions {
   margin-top: 8px;
   border-radius: 10px;
 }
+
+#suggestions .highlight {
+  gap: 6px;
+}
+#suggestions .highlight span {
+  flex: 1;
+  min-width: 0;
+}
+#suggestions .highlight button {
+  flex: none;
+  width: 30px;
+  padding: 8px 0;
+  font-size: 16px;
+  margin: 0;
+}
+@media (max-width: 480px) {
+  #suggestions .highlight img {
+    width: 58px;
+  }
+}

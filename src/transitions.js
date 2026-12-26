@@ -1,25 +1,6 @@
 import { clamp, duration } from "./core.js";
 
-export const transitions = [
-  "None",
-  "Dissolve",
-  "Push left",
-  "Push up",
-  "Diagonal",
-  "Aperture",
-  "Shutters",
-  "Split",
-  "Zoom",
-  "Film burn",
-  "Clock",
-  "Tiles",
-  "Dip black",
-];
-export function transitionTime(c) {
-  return c && transitions.includes(c.transition) && c.transition !== "None"
-    ? Math.min(duration(c), clamp(c.transitionSeconds ?? 0.45, 0.05, 3))
-    : 0;
-}
+export { transitions, transitionTime } from "./core.js";
 export function ease(p, curve) {
   p = clamp(p, 0, 1);
   if (curve === "Linear") return p;
@@ -41,6 +22,47 @@ export function blend(g, previous, name, p) {
     full();
   };
   switch (name) {
+    case "Whip right":
+      g.drawImage(g.canvas, -w * (1 - p), 0);
+      g.drawImage(previous, w * p, 0, w, h);
+      break;
+    case "Slide down":
+      g.drawImage(g.canvas, 0, -h * (1 - p));
+      g.drawImage(previous, 0, h * p, w, h);
+      break;
+    case "Checker":
+      g.beginPath();
+      for (let i = 0; i < 10; i++)
+        for (let j = 0; j < 6; j++) {
+          const a = Math.min(1, Math.max(0, p * 2 - ((i + j) % 2)));
+          if (a > 0) g.rect((i * w) / 10, (j * h) / 6, (w * a) / 10, h / 6);
+        }
+      reveal();
+      break;
+    case "Spin out":
+      g.translate(w / 2, h / 2);
+      g.rotate(p * p * Math.PI);
+      g.scale(1 - p, 1 - p);
+      g.globalAlpha = 1 - p * p;
+      g.drawImage(previous, -w / 2, -h / 2, w, h);
+      break;
+    case "Lens zoom": {
+      const scale = 1 + (1 - p) ** 2;
+      g.drawImage(
+        g.canvas,
+        (-w * (scale - 1)) / 2,
+        (-h * (scale - 1)) / 2,
+        w * scale,
+        h * scale,
+      );
+      g.globalAlpha = 1 - p;
+      g.drawImage(previous, -w * p, -h * p, w * (1 + 2 * p), h * (1 + 2 * p));
+      break;
+    }
+    case "Curtains":
+      g.drawImage(previous, 0, 0, w / 2, h, (-w * p) / 2, 0, w / 2, h);
+      g.drawImage(previous, w / 2, 0, w / 2, h, (w * (1 + p)) / 2, 0, w / 2, h);
+      break;
     case "Push left":
     case "Push up": {
       const x = name === "Push left" ? w : 0,
@@ -136,40 +158,4 @@ export function blend(g, previous, name, p) {
       full();
   }
   g.restore();
-}
-
-// Keep only the two cuts nearest playback. Independent decoders allow an
-// edit between two segments of the same media without seeking the player.
-const cache = new Map();
-export function hold(c, source, refresh) {
-  if (source.type !== "video") return source.element;
-  const time = Math.max(c.start, c.end - 0.035);
-  let item = cache.get(c);
-  if (!item || item.url !== source.url || item.time !== time) {
-    const v = document.createElement("video");
-    v.muted = true;
-    v.playsInline = true;
-    v.preload = "auto";
-    item = { v, time, url: source.url, ready: false };
-    cache.set(c, item);
-    v.onloadedmetadata = () => {
-      v.currentTime = time;
-    };
-    v.onseeked = () => {
-      item.ready = true;
-      refresh();
-    };
-    v.src = source.url;
-  }
-  cache.delete(c);
-  cache.set(c, item);
-  if (cache.size > 2) {
-    const key = cache.keys().next().value,
-      old = cache.get(key).v;
-    cache.delete(key);
-    old.onloadedmetadata = old.onseeked = null;
-    old.removeAttribute("src");
-    old.load();
-  }
-  return item.ready ? item.v : null;
 }

@@ -30,7 +30,7 @@ try {
   await click("scenes");
   await click("splitScenes");
   await click("Transitions");
-  assert.equal(await p.locator("[data-join]").count(), 13);
+  assert.equal(await p.locator("[data-join]").count(), 19);
   await p.click('[data-join="1"]');
   await p.selectOption("#curve", "Linear");
   await click("everyJoin");
@@ -57,7 +57,7 @@ try {
     });
     const g = document.createElement("canvas").getContext("2d");
     const out = [];
-    for (let i = 1; i < 29; i++) {
+    for (let i = 1; i < 21; i++) {
       await new Promise((resolve) => {
         v.onseeked = resolve;
         v.currentTime = i / 10;
@@ -85,7 +85,7 @@ try {
   await p.click('[data-slot="1"]');
   assert.equal(await p.innerText('[data-style][aria-pressed="true"]'), "Rain");
   await click("Filters");
-  assert.equal(await p.locator("[data-style]").count(), 21);
+  assert.equal(await p.locator("[data-style]").count(), 29);
   await p.getByRole("button", { name: "Glacier", exact: true }).click();
   await click("Animate");
   await p.getByRole("button", { name: "Vertigo", exact: true }).click();

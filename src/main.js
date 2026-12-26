@@ -1,12 +1,6 @@
-import { arrange } from "./core.js";
+import { arrange, advance, overlap, startOf } from "./core.js";
 import { GalleryHorizontalEnd } from "lucide";
-import {
-  transitions,
-  transitionTime,
-  ease,
-  blend,
-  hold,
-} from "./transitions.js";
+import { transitions, transitionTime, ease, blend } from "./transitions.js";
 import { WandSparkles, Blend, Orbit } from "lucide";
 import {
   animate,
@@ -150,7 +144,7 @@ let state = {
 const current = () => state.clips[index],
   src = (c) => sources.get(c?.id),
   end = () => total(state.clips),
-  at = (i) => total(state.clips.slice(0, i));
+  at = (i) => startOf(state.clips, i);
 const clock = (x) =>
   [Math.floor(x / 60), Math.floor(x % 60), Math.floor((x * 100) % 100)]
     .map((v) => String(v).padStart(2, "0"))
@@ -336,8 +330,37 @@ const scenic = Object.assign(document.createElement("canvas"), {
   }),
   landscape = scenic.getContext("2d");
 const outgoing = document.createElement("canvas");
-function redrawHold() {
-  if (!running) draw();
+// Alternate players on repeated sources so an edit can mix two different
+// ranges from the same URL without changing either playback clock.
+function player(i) {
+  const list = state.clips,
+    c = list[i],
+    s = src(c);
+  if (
+    s?.type !== "video" ||
+    i % 2 === 0 ||
+    !(
+      (list[i - 1]?.id === c.id && overlap(list[i - 1], c)) ||
+      (list[i + 1]?.id === c.id && overlap(c, list[i + 1]))
+    )
+  )
+    return s;
+  if (!s.other) {
+    const element = document.createElement("video");
+    element.playsInline = true;
+    element.preload = "auto";
+    element.src = s.url;
+    s.other = { element, type: "video" };
+  }
+  return s.other;
+}
+let fading;
+function connectAudio(s) {
+  if (ctx && !s.gain) {
+    s.gain = ctx.createGain();
+    ctx.createMediaElementSource(s.element).connect(s.gain);
+    s.gain.connect(mix.input);
+  }
 }
 function renderClip(g, c, offset, v, baseOnly) {
   const { width: w, height: h } = g.canvas;
@@ -383,8 +406,9 @@ function renderClip(g, c, offset, v, baseOnly) {
   const fit = (c.fill ? Math.max : Math.min)(w / vw, h / vh);
   g.scale(fit, fit);
   g.translate(-vw / 2, -vh / 2);
-  if (v) g.drawImage(v, 0, 0);
-  else {
+  if (v) {
+    if (v.readyState === undefined || v.readyState >= 2) g.drawImage(v, 0, 0);
+  } else {
     vista(landscape, vw, vh, c.start + offset * c.speed);
     g.drawImage(scenic, 0, 0);
   }
@@ -402,32 +426,24 @@ function draw(baseOnly = false) {
   g.fillStyle = "black";
   g.fillRect(0, 0, w, h);
   if (!pos) return;
-  const { c, offset } = pos,
-    s = src(c),
-    v = s.element;
+  const { c, offset, tail } = pos;
+  const v = (baseOnly === true ? src(c) : player(pos.i)).element;
   renderClip(g, c, offset, v, baseOnly);
   if (baseOnly === true) return;
-  const prev = state.clips[pos.i - 1];
-  const span = transitionTime(c);
-  if (prev && offset < span) {
-    const held = hold(prev, src(prev), redrawHold);
-    if (held !== null) {
-      if (outgoing.width !== w || outgoing.height !== h) {
-        outgoing.width = w;
-        outgoing.height = h;
-      }
-      renderClip(
-        outgoing.getContext("2d"),
-        prev,
-        Math.max(0, duration(prev) - 0.035 / prev.speed),
-        held,
-        false,
-      );
-      blend(g, outgoing, c.transition, ease(offset / span, c.transitionCurve));
+  if (tail) {
+    if (outgoing.width !== w || outgoing.height !== h) {
+      outgoing.width = w;
+      outgoing.height = h;
     }
+    renderClip(
+      outgoing.getContext("2d"),
+      tail.c,
+      tail.offset,
+      player(pos.i - 1).element,
+      false,
+    );
+    blend(g, outgoing, c.transition, ease(tail.progress, c.transitionCurve));
   }
-  if (transitionTime(state.clips[pos.i + 1]) && duration(c) - offset < 2)
-    hold(c, s, redrawHold);
   if ($("histogram") && !recorder) scope($("histogram"), canvas);
   for (const layer of layers()) {
     const local = t - layer.start,
@@ -510,14 +526,11 @@ function audio() {
   }
   ctx.resume();
   for (const s of sources.values())
-    if (["video", "audio"].includes(s.type) && !s.gain) {
-      s.gain = ctx.createGain();
-      ctx.createMediaElementSource(s.element).connect(s.gain);
-      s.gain.connect(mix.input);
-    }
+    if (["video", "audio"].includes(s.type)) connectAudio(s);
 }
 function sync(s, time, speed, volume, force) {
   const v = s.element;
+  connectAudio(s);
   if (s.gain) s.gain.gain.value = volume;
   else if (!window.AudioContext) v.volume = clamp(volume, 0, 1);
   v.playbackRate = speed;
@@ -525,7 +538,7 @@ function sync(s, time, speed, volume, force) {
     v.onseeked = draw;
     v.currentTime = time;
   }
-  if (running && v.paused && !v.ended) v.play().catch(() => {});
+  if (running && v.paused && (!v.ended || force)) v.play().catch(() => {});
 }
 let attenuation = 1,
   lastMixTime = 0;
@@ -548,23 +561,63 @@ function foregroundLevel(source) {
 }
 function paint(force = false) {
   mix?.update(state.mix || {});
-  let pos = position(state.clips, t),
-    s = src(pos?.c);
-  if (active !== pos?.c) {
-    src(active)?.element?.pause?.();
+  const pos = position(state.clips, t),
+    s = pos && player(pos.i);
+  const tail = pos?.tail,
+    prev = tail && player(pos.i - 1);
+  const switched = active !== pos?.c;
+  if (switched || fading !== prev) {
+    for (const source of sources.values())
+      if (source.type === "video") {
+        for (const stream of [source, source.other])
+          if (
+            stream &&
+            stream !== s &&
+            stream !== prev &&
+            !layers().some((l) => src(l) === stream)
+          )
+            stream.element.pause();
+      }
     active = pos?.c;
-    force = true;
+    fading = prev;
   }
+  const progress = tail ? tail.progress : 1;
+  if (prev?.type === "video")
+    sync(
+      prev,
+      tail.c.start + tail.offset * tail.c.speed,
+      tail.c.speed,
+      tail.c.volume * (1 - progress),
+      force,
+    );
   if (s?.type === "video")
     sync(
       s,
       pos.c.start + pos.offset * pos.c.speed,
       pos.c.speed,
-      pos.c.volume,
-      force,
+      pos.c.volume * progress,
+      force || (switched && !tail),
     );
+  // Prime the next decoder while its neighbour is still playing.
+  const next = state.clips[(pos?.i ?? -1) + 1];
+  if (
+    pos &&
+    !tail &&
+    transitionTime(next) &&
+    advance(state.clips, pos.i) - pos.offset < 1.5
+  ) {
+    const incoming = player(pos.i + 1);
+    if (incoming.type === "video" && incoming !== s) {
+      connectAudio(incoming);
+      const v = incoming.element;
+      if (!v.seeking && Math.abs(v.currentTime - next.start) > 0.01)
+        v.currentTime = next.start;
+    }
+  }
   const m = state.music;
-  let foreground = m?.duck ? foregroundLevel(s) : 0;
+  let foreground = m?.duck
+    ? Math.max(foregroundLevel(s), foregroundLevel(prev))
+    : 0;
   for (const layer of layers()) {
     const local = t - layer.start,
       s = src(layer);
@@ -632,7 +685,10 @@ function stop() {
   running = false;
   cancelAnimationFrame(raf);
   html("play", icon(Play));
-  for (let s of sources.values()) s.element?.pause?.();
+  for (let s of sources.values()) {
+    s.element?.pause?.();
+    s.other?.element.pause();
+  }
   if (recorder?.state === "recording") recorder.stop();
 }
 function tick(now) {
@@ -703,7 +759,7 @@ function timeline() {
             '" class="clip ' +
             (i === index ? "selected" : "") +
             '" style="width:' +
-            (duration(c) / d) * 100 +
+            (advance(state.clips, i) / d) * 100 +
             "%;background-image:url(" +
             src(c).thumb +
             ')"><span>' +
@@ -830,7 +886,7 @@ on("cut", () =>
   change(() => {
     let i = position(state.clips, t)?.i;
     if (split(state.clips, t)) index = i + 1;
-    else toast("Place the playhead inside a clip");
+    else toast("Split inside a clip, away from transitions and edges");
   }),
 );
 on(
@@ -1236,6 +1292,12 @@ function stylePanel(c, range) {
       '<div class="styleGrid">' +
       cards +
       "</div>" +
+      (key === "motion"
+        ? range("motionRate", "Loop speed", 0.2, 3, 0.1) +
+          '<label class="switch"><input type="checkbox" id="smoothMotion" ' +
+          (c.smoothMotion ? "checked" : "") +
+          ">Ease camera movement</label>"
+        : "") +
       action("allStyles", "Apply to all clips"),
   );
   document.querySelectorAll("[data-slot]").forEach(
@@ -1245,6 +1307,12 @@ function stylePanel(c, range) {
         panel();
       }),
   );
+  if ($("smoothMotion")) {
+    $("smoothMotion").onchange = (e) =>
+      change(() => (c.smoothMotion = e.target.checked));
+    $("valmotionRate").textContent = c.motionRate ?? 1;
+    document.querySelector("[data-key=motionRate]").value = c.motionRate ?? 1;
+  }
   $("val" + timing).textContent = value;
   document.querySelector("[data-key=" + timing + "]").value = value;
   document.querySelectorAll("[data-mode]").forEach(
@@ -1298,6 +1366,10 @@ function stylePanel(c, range) {
       for (const item of state.clips) {
         item[key] = c[key] || "None";
         item[timing] = value;
+        if (key === "motion") {
+          item.motionRate = c.motionRate ?? 1;
+          item.smoothMotion = !!c.smoothMotion;
+        }
       }
     });
     toast("Applied to " + state.clips.length + " clips");
@@ -1317,7 +1389,7 @@ function transitionPanel() {
   }
   const i = Math.max(index, 1),
     c = list[i],
-    start = at(i);
+    span = overlap(list[i - 1], c);
   const sec = c.transitionSeconds ?? 0.45;
   const opts = (arr, selected) =>
     arr
@@ -1376,12 +1448,15 @@ function transitionPanel() {
         )
         .join("") +
       "</div>" +
+      "<small>Overlap · " +
+      span.toFixed(2) +
+      " s</small>" +
       action("previewJoin", "Play cut") +
       action("everyJoin", "Apply to all cuts") +
-      "<small>Blends the last frame into the next clip. Duration is capped at the incoming clip length. Audio timing stays fixed.</small>",
+      "<small>Both clips play together with an audio crossfade. Each overlap shortens the timeline by up to half the shorter clip.</small>",
   );
   const preview = () => {
-    seek(Math.max(0, start - 0.45));
+    seek(Math.max(0, at(i) - 0.45));
     play();
   };
   on("previewJoin", preview);
@@ -1404,7 +1479,7 @@ function transitionPanel() {
           transitionSeconds: seconds,
           transitionCurve: curve,
         });
-      t = start + Math.min(duration(c), seconds) * 0.5;
+      t = at(i) + overlap(list[i - 1], c) / 2;
     });
   };
   $("span").onchange = $("curve").onchange = () =>
@@ -1526,6 +1601,7 @@ function panel() {
       picker("Import for AI Cut") +
       '<p>Pick highlights from your timeline. Auto keeps about half the footage, up to 30 seconds.</p><label>Target length<select id="seconds"><option value="0">Auto</option><option>3</option><option>6</option><option>10</option><option>15</option><option>30</option><option>60</option></select></label><label>Pacing<select id="pace"><option value="1.5">Fast · 1.5 s</option><option selected value="3">Balanced · 3 s</option><option value="6">Slow · 6 s</option></select></label>' +
       '<label>Shot priority<select id="priority"><option>Balanced</option><option>Action</option><option>People</option><option>Details</option></select></label>' +
+      '<label class="switch"><input id="sceneAware" type="checkbox" checked>Keep highlights within detected scenes</label>' +
       action("analyze", "Find highlights", "primary") +
       "<small>Review shots before replacing the timeline. Analysis runs on this device.</small>" +
       "<h3>Scene detection</h3><small>Split the selected video at changes of shot. Keep the full duration.</small>" +
@@ -2082,6 +2158,7 @@ async function analyze() {
       },
       abort.signal,
       $("priority").value,
+      $("sceneAware").checked,
     );
     if (abort.signal.aborted) return;
     const { shots, thumbs, faces, ai, count, fast } = result;
@@ -2091,6 +2168,7 @@ async function analyze() {
       "<p>" +
         count +
         " frames sampled · " +
+        ($("sceneAware").checked ? result.scenes + " scenes · " : "") +
         (ai ? faces + " with faces" : "Motion, light and detail analysis") +
         "</p><p>" +
         (fast
@@ -2132,9 +2210,10 @@ async function analyze() {
         ),
     );
     const picks = [...box.querySelectorAll("[data-pick]")];
+    let sequence = shots.map((_, i) => i);
     const chosen = () =>
       arrange(
-        shots.filter((_, i) => picks[i].checked),
+        sequence.filter((i) => picks[i].checked).map((i) => shots[i]),
         $("beatMatch")?.checked ? state.music : null,
         $("autoTransition").value,
         $("hook").checked,
@@ -2197,6 +2276,37 @@ async function analyze() {
         const orig = shots[+pick.dataset.pick],
           n = list.findIndex((c) => c.order === orig.order);
         const label = pick.closest("label");
+        if (!label.querySelector("button")) {
+          for (const step of [-1, 1]) {
+            const move = document.createElement("button");
+            move.type = "button";
+            move.textContent = step === 1 ? "↓" : "↑";
+            move.setAttribute(
+              "aria-label",
+              step === 1 ? "Move shot later" : "Move shot earlier",
+            );
+            move.onclick = (e) => {
+              e.preventDefault();
+              const selected = chosen().list.map((c) =>
+                shots.findIndex((item) => item.order === c.order),
+              );
+              const from = selected.indexOf(+pick.dataset.pick),
+                to = from + step;
+              if (from < 0 || to < 0 || to >= selected.length) return;
+              [selected[from], selected[to]] = [selected[to], selected[from]];
+              sequence = [
+                ...selected,
+                ...sequence.filter((i) => !picks[i].checked),
+              ];
+              $("hook").checked = false;
+              update();
+            };
+            label.append(move);
+          }
+        }
+        const [up, down] = label.querySelectorAll("button");
+        up.disabled = n < 1;
+        down.disabled = n < 0 || n === list.length - 1;
         label.style.order = n < 0 ? list.length : n;
         label.querySelector("span").textContent =
           (n >= 0 ? n + 1 + ". " : "") +
@@ -2487,6 +2597,22 @@ on("export", () => {
         seek(0);
       });
       audio();
+      if (ctx) {
+        // Wait for the actual audio render clock before starting capture.
+        const origin = ctx.currentTime,
+          deadline = performance.now() + 7000;
+        while (
+          !cancelled &&
+          ctx.currentTime - origin < 0.09 &&
+          performance.now() < deadline
+        )
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        if (cancelled) return;
+        if (ctx.currentTime === origin)
+          throw Error(
+            "Audio engine did not start. Check audio output and retry.",
+          );
+      }
       resize(size);
       seek(0);
       const v = src(state.clips[0]).element;
@@ -3263,8 +3389,8 @@ $("tracks").onpointerdown = (e) => {
     d = end();
   const cuts = [0, t];
   let sum = 0;
-  for (const c of state.clips) {
-    sum += duration(c);
+  for (let i = 0; i < state.clips.length; i++) {
+    sum += advance(state.clips, i);
     cuts.push(sum);
   }
   if (state.music?.beats)
