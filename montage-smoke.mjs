@@ -30,7 +30,7 @@ try {
   await click("scenes");
   await click("splitScenes");
   await click("Transitions");
-  assert.equal(await p.locator("[data-join]").count(), 19);
+  assert.equal(await p.locator("[data-join]").count(), 25);
   await p.click('[data-join="1"]');
   await p.selectOption("#curve", "Linear");
   await click("everyJoin");

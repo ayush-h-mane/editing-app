@@ -33,7 +33,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
               get('guest').click();
               for (const tab of ['Filters','Effects','Animate']) {
                 get(tab).click();
-                const selector = '[data-style="' + ({Filters:21,Effects:21,Animate:16})[tab] + '"]';
+                const selector = '[data-style="' + ({Filters:21,Effects:29,Animate:22})[tab] + '"]';
                 const tile = document.querySelector(selector);
                 if (!tile) return 'FAIL ' + tab;
                 tile.click();
@@ -59,17 +59,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 reorder.click();
                 get('hook').click();
                 get('autoTransition').value = 'Dissolve';
+                get('autoMoves').value = 'Alternate zoom';
                 get('apply').click();
                 if (document.querySelectorAll('.clip').length < 2) return;
+                get('Keyframes').click();
+                if (document.querySelectorAll('[data-point]').length !== 2) return;
+                document.querySelectorAll('[data-point]')[1].click();
+                if (get('cam-zoom').value !== '123') return;
                 get('Transitions').click();
                 if (!document.querySelector('[data-join="1"][aria-pressed="true"]')) return;
                 const oldLength = get('length').textContent;
                 document.querySelector('[data-join="0"]').click();
                 if (get('length').textContent === oldLength) return;
                 get('undo').click();
-                document.querySelector('[data-join="16"]').click();
+                document.querySelector('[data-join="21"]').click();
                 get('back').click();
-                if (!document.querySelector('[data-join="16"][aria-pressed="true"]')) return;
+                if (!document.querySelector('[data-join="21"][aria-pressed="true"]')) return;
                 get('undo').click();
                 get('undo').click();
                 get('load').click();

@@ -1,3 +1,4 @@
+import { setCamera } from "./camera.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pack, unpack } from "./archive.js";
@@ -54,4 +55,14 @@ test("reject unknown sources, invalid speeds and unsafe node fields", () => {
     mutate(p);
     assert.throws(() => pack(p));
   }
+});
+
+test("portable projects retain primary video keys and reject invalid gains", async () => {
+  const project = sample(),
+    c = project.state.clips[0];
+  setCamera(c, 0.5, { gain: 70, zoom: 180 });
+  const restored = await unpack(pack(project));
+  assert.deepEqual(restored.state.clips[0].cameraKeys, c.cameraKeys);
+  c.cameraKeys[0].gain = 1000;
+  await assert.rejects(async () => unpack(pack(project)));
 });

@@ -817,3 +817,27 @@ nav #Transitions {
     width: 58px;
   }
 }
+
+.keyStrip {
+  display: flex;
+  gap: 5px;
+  overflow: auto;
+  margin: 10px 0;
+}
+.keyStrip button {
+  font-size: 11px;
+  padding: 8px;
+}
+.keyDot {
+  position: absolute;
+  top: 6px;
+  width: 7px;
+  height: 7px;
+  background: var(--lime);
+  box-shadow: 0 0 0 1px #15161b;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+#Keyframes {
+  font-size: 10px;
+}

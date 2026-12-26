@@ -20,6 +20,12 @@ export const transitions = [
   "Spin out",
   "Lens zoom",
   "Curtains",
+  "Fan",
+  "Barn doors",
+  "Strips",
+  "Page turn",
+  "Venetian",
+  "Diamond wipe",
 ];
 export function transitionTime(c) {
   return c && transitions.includes(c.transition) && c.transition !== "None"

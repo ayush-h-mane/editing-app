@@ -46,9 +46,12 @@ export async function analyze(
   const sampleCount = (c) =>
     Math.min(120, Math.max(3, Math.ceil((c.end - c.start) * 3)));
   const expected = list.reduce((sum, c) => sum + sampleCount(c), 0);
-  const thumbs = new Map();
+  const thumbs = new Map(),
+    facesByClip = new Map();
   for (const c of list) {
     signal.throwIfAborted();
+    const focus = [];
+    facesByClip.set(c, focus);
     const { element, type, url } = sources.get(c.id);
     const v = type === "video" ? document.createElement("video") : element;
     let prev;
@@ -92,7 +95,18 @@ export async function analyze(
         prev = data;
         let face = 0;
         try {
-          face = detector?.detect(ctx.canvas).detections.length || 0;
+          const detections = detector?.detect(ctx.canvas).detections || [];
+          face = detections.length;
+          const rect = detections
+            .map((d) => d.boundingBox)
+            .filter(Boolean)
+            .sort((a, b) => b.width * b.height - a.width * a.height)[0];
+          if (rect)
+            focus.push({
+              time: t,
+              x: (rect.originX + rect.width / 2) / 240,
+              y: (rect.originY + rect.height / 2) / 136,
+            });
         } catch {
           detector = null;
         }
@@ -125,6 +139,9 @@ export async function analyze(
   for (const shot of shots) shot.score = frames[shot.order - 1].score;
   return {
     shots,
+    focus: new Map(
+      shots.map((s) => [s.order, facesByClip.get(frames[s.order - 1].c)]),
+    ),
     scenes: new Set(frames.map((f) => f.bin)).size,
     thumbs,
     faces: frames.filter((f) => f.face).length,

@@ -1,3 +1,4 @@
+import { validKeys } from "./camera.js";
 import { compileLut } from "./lut.js";
 // A fixed-size prefix, bounded JSON manifest, then unmodified media bytes.
 const magic = "LEAF0001";
@@ -13,7 +14,8 @@ function record(item) {
   valid(item && typeof item === "object" && !Array.isArray(item));
   for (const [k, v] of Object.entries(item)) {
     valid(/^[a-zA-Z][a-zA-Z0-9]*$/.test(k) && !(k in Object.prototype));
-    if (k === "keys") list(v, 50000).forEach(record);
+    if (k === "cameraKeys") valid(validKeys(v));
+    else if (k === "keys") list(v, 50000).forEach(record);
     else if (k === "peaks" || k === "beats")
       valid(list(v, 50000).every(Number.isFinite));
     else if (k === "body") valid(typeof v === "string");

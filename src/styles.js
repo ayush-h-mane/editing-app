@@ -62,6 +62,12 @@ export const effects = [
   "Edge ink",
   "Heat haze",
   "Bokeh",
+  "Sharpen",
+  "Emboss",
+  "Duotone",
+  "Streaks",
+  "VHS drift",
+  "Light rays",
 ];
 export const motions = [
   "None",
@@ -86,6 +92,10 @@ export const motions = [
   "Figure eight",
   "Snap pan",
   "Breathing",
+  "Parallax pan",
+  "Drift zoom",
+  "Spiral",
+  "Whip tilt",
 ];
 export const entrances = [
   "None",
@@ -109,6 +119,10 @@ export const entrances = [
   "Diamond",
   "Flip up",
   "Sweep",
+  "Shutter",
+  "Iris wide",
+  "Backspin",
+  "Glide",
 ];
 export function tone(g, name, amount) {
   if (!Object.hasOwn(palettes, name) || !amount) return;
@@ -163,6 +177,26 @@ export function animate(g, c, t, duration) {
         0.11 * a * Math.sin(p * Math.PI),
         0.2 * a * Math.cos(p * Math.PI),
       );
+      break;
+    case "Parallax pan":
+      transform(
+        1 + 0.46 * a,
+        a * 0.2 * Math.cos(Math.PI * p),
+        a * 0.04 * Math.sin(2 * Math.PI * p),
+      );
+      break;
+    case "Drift zoom":
+      transform(
+        1 + a * (0.17 + 0.37 * p),
+        0.08 * a * Math.sin(r * 0.17),
+        0.07 * a * Math.cos(r * 0.21),
+      );
+      break;
+    case "Spiral":
+      transform(1 + a * 0.7 * p, 0, 0, a * 0.38 * p);
+      break;
+    case "Whip tilt":
+      transform(1 + 0.6 * a, 0, 0.27 * a * Math.tanh(16 * (p - 0.5)));
       break;
     case "Rack zoom":
       transform(1 + (0.58 * a * (1 + Math.tanh(12 * (p - 0.5)))) / 2);
@@ -269,6 +303,33 @@ export function animate(g, c, t, duration) {
       case "Fold":
         g.transform(1 - u, 0, 0.22 * u, 1, 0, 0);
         g.globalAlpha *= 1 - u;
+        break;
+      case "Shutter":
+        g.beginPath();
+        for (let i = 0; i < 7; i++)
+          g.rect(0, (h * i) / 7, w, (h * (1 - u)) / 7);
+        g.clip();
+        break;
+      case "Iris wide":
+        g.beginPath();
+        g.ellipse(
+          w / 2,
+          h / 2,
+          w * 0.71 * (1 - u),
+          h * 0.71 * (1 - u),
+          0,
+          0,
+          Math.PI * 2,
+        );
+        g.clip();
+        break;
+      case "Backspin":
+        transform(1 + u, 0, 0, -Math.PI * u ** 3 * dir);
+        g.globalAlpha *= 1 - u;
+        break;
+      case "Glide":
+        g.translate(w * 0.28 * u * u * dir, h * 0.12 * u * u * dir);
+        g.globalAlpha *= 1 - u * u;
         break;
       case "Elastic":
         transform(1 - u ** 3 * Math.cos(16 * (1 - u)));
@@ -388,6 +449,50 @@ export function fx(g, name, a, t) {
           }
         }
       g.putImageData(im, 0, 0);
+      break;
+    }
+    case "Sharpen":
+    case "Emboss":
+    case "Duotone": {
+      const im = g.getImageData(0, 0, w, h),
+        d = im.data;
+      const ref = name === "Duotone" ? null : d.slice();
+      for (let y = 1; y < h - 1; y++)
+        for (let x = 1; x < w - 1; x++) {
+          const i = 4 * (y * w + x);
+          if (name === "Duotone") {
+            const l =
+              (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+            d[i] += a * (24 + 222 * l - d[i]);
+            d[i + 1] += a * (12 + 166 * l - d[i + 1]);
+            d[i + 2] += a * (81 - 20 * l - d[i + 2]);
+          } else
+            for (let k = i; k < i + 3; k++) {
+              const target =
+                name === "Emboss"
+                  ? 128 + ref[k + 4 * w + 4] - ref[k - 4 * w - 4]
+                  : 5 * ref[k] -
+                    ref[k - 4] -
+                    ref[k + 4] -
+                    ref[k - w * 4] -
+                    ref[k + w * 4];
+              d[k] += a * (target - ref[k]);
+            }
+        }
+      g.putImageData(im, 0, 0);
+      break;
+    }
+    case "Streaks": {
+      g.globalCompositeOperation = "screen";
+      for (let i = 0; i < 7; i++) {
+        const x = ((0.15 * t + i * 0.231) % 1) * 1.6 * w - 0.5 * w;
+        const stripe = g.createLinearGradient(x, 0, x + 0.14 * w, 0.045 * w);
+        stripe.addColorStop(0, "transparent");
+        stripe.addColorStop(0.7, "#ffdb9459");
+        stripe.addColorStop(1, "transparent");
+        g.fillStyle = stripe;
+        g.fillRect(0, 0, w, h);
+      }
       break;
     }
     case "Bokeh": {
@@ -523,6 +628,28 @@ export function fx(g, name, a, t) {
         buffer.height = bh;
       }
       buffer.getContext("2d").drawImage(g.canvas, 0, 0, bw, bh);
+      if (name === "Light rays") {
+        g.globalCompositeOperation = "screen";
+        g.globalAlpha = 0.06 * a;
+        const x = w * (0.4 + 0.3 * Math.sin(t * 0.48));
+        for (let i = 1; i <= 12; i++) {
+          const k = i * 0.06;
+          g.drawImage(buffer, -x * k, -h * k * 0.2, w * (1 + k), h * (1 + k));
+        }
+      }
+      if (name === "VHS drift") {
+        const center = ((t * 0.24) % 1) * h;
+        for (let y = 0; y < h; y += 3) {
+          const v = (y - center) / (0.038 * h);
+          const dx =
+            w *
+            a *
+            (Math.sin(y * 0.5 + t * 12) * 0.003 + 0.1 * Math.exp(-v * v));
+          g.drawImage(buffer, 0, y, w, 3, dx, y, w, 3);
+        }
+        g.fillStyle = "#16133a55";
+        for (let y = 0; y < h; y += 5) g.fillRect(0, y, w, 1);
+      }
       if (name === "Anamorphic") {
         g.globalCompositeOperation = "screen";
         g.globalAlpha = 0.14 * a;

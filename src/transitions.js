@@ -22,6 +22,78 @@ export function blend(g, previous, name, p) {
     full();
   };
   switch (name) {
+    case "Fan":
+      g.beginPath();
+      for (let i = 0; i < 4; i++) {
+        g.moveTo(w / 2, h / 2);
+        g.arc(
+          w / 2,
+          h / 2,
+          Math.hypot(w, h),
+          (i * Math.PI) / 2,
+          ((i + p) * Math.PI) / 2,
+        );
+        g.closePath();
+      }
+      reveal();
+      break;
+    case "Barn doors":
+      g.drawImage(previous, 0, 0, w, h / 2, 0, (-h * p) / 2, w, h / 2);
+      g.drawImage(previous, 0, h / 2, w, h / 2, 0, (h * (1 + p)) / 2, w, h / 2);
+      break;
+    case "Strips":
+    case "Venetian": {
+      const n = 12;
+      for (let i = 0; i < n; i++) {
+        const u = Math.min(1, Math.max(0, p * 1.5 - (i * 0.5) / (n - 1)));
+        if (name === "Strips")
+          g.drawImage(
+            previous,
+            0,
+            (h * i) / n,
+            w,
+            h / n,
+            w * u * (i % 2 ? 1 : -1),
+            (h * i) / n,
+            w,
+            h / n,
+          );
+        else if (u < 1)
+          g.drawImage(
+            previous,
+            (w * i) / n,
+            0,
+            w / n,
+            h,
+            (w * (i + u * 0.5)) / n,
+            0,
+            (w * (1 - u)) / n,
+            h,
+          );
+      }
+      break;
+    }
+    case "Page turn":
+      g.drawImage(previous, 0, 0, w * (1 - p), h);
+      g.globalAlpha = Math.sin(p * Math.PI) * 0.65;
+      {
+        const edge = w * (1 - p);
+        const grad = g.createLinearGradient(edge - w * 0.15, 0, edge, 0);
+        grad.addColorStop(0, "transparent");
+        grad.addColorStop(1, "black");
+        g.fillStyle = grad;
+        g.fillRect(edge - w * 0.15, 0, w * 0.15, h);
+      }
+      break;
+    case "Diamond wipe":
+      g.beginPath();
+      g.moveTo(w / 2, h * (0.5 - p));
+      g.lineTo(w * (0.5 + p), h / 2);
+      g.lineTo(w / 2, h * (0.5 + p));
+      g.lineTo(w * (0.5 - p), h / 2);
+      g.closePath();
+      reveal();
+      break;
     case "Whip right":
       g.drawImage(g.canvas, -w * (1 - p), 0);
       g.drawImage(previous, w * p, 0, w, h);

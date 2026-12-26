@@ -1,3 +1,13 @@
+import { Diamond } from "lucide";
+import {
+  camera,
+  setCamera,
+  sourceTime,
+  near,
+  controls,
+  curves,
+  directShot,
+} from "./camera.js";
 import { arrange, advance, overlap, startOf } from "./core.js";
 import { GalleryHorizontalEnd } from "lucide";
 import { transitions, transitionTime, ease, blend } from "./transitions.js";
@@ -99,6 +109,7 @@ const tabs = {
   Effects: WandSparkles,
   Filters: Blend,
   Animate: Orbit,
+  Keyframes: Diamond,
   Transitions: GalleryHorizontalEnd,
   Layers,
   Nodes: Workflow,
@@ -366,12 +377,18 @@ function renderClip(g, c, offset, v, baseOnly) {
   const { width: w, height: h } = g.canvas;
   g.fillStyle = "black";
   g.fillRect(0, 0, w, h);
+  const path = camera(c, offset);
   const factor = offset / duration(c),
-    zoom = Math.max(0.01, (c.scale + c.push * factor) / 100);
+    zoom =
+      (Math.max(0.01, (c.scale + c.push * factor) / 100) * path.zoom) / 100;
   g.save();
   if (baseOnly !== true) animate(g, c, offset, duration(c));
-  g.translate(w * (0.5 + c.pan / 100), h * (0.5 + c.lift / 100));
-  g.rotate((c.rotate * Math.PI) / 180);
+  g.globalAlpha *= path.alpha / 100;
+  g.translate(
+    w * (0.5 + (c.pan + path.x) / 100),
+    h * (0.5 + (c.lift + path.y) / 100),
+  );
+  g.rotate(((c.rotate + path.angle) * Math.PI) / 180);
   g.scale(c.mirror ? -zoom : zoom, zoom);
   if (
     c.brightness !== 100 ||
@@ -415,9 +432,9 @@ function renderClip(g, c, offset, v, baseOnly) {
   g.restore();
   grade(g, c, c.lut && c.lut !== "none" ? state.luts?.[c.lut] : null);
   if (baseOnly === true) return;
-  tone(g, c.filterName, (c.filterMix ?? 80) / 100);
-  fx(g, c.fxName, (c.fxMix ?? 75) / 100, offset);
-  fx(g, c.secondFx, (c.secondMix ?? 60) / 100, offset);
+  tone(g, c.filterName, ((c.filterMix ?? 80) * path.effects) / 10000);
+  fx(g, c.fxName, ((c.fxMix ?? 75) * path.effects) / 10000, offset);
+  fx(g, c.secondFx, ((c.secondMix ?? 60) * path.effects) / 10000, offset);
 }
 function draw(baseOnly = false) {
   const w = canvas.width,
@@ -587,7 +604,7 @@ function paint(force = false) {
       prev,
       tail.c.start + tail.offset * tail.c.speed,
       tail.c.speed,
-      tail.c.volume * (1 - progress),
+      (tail.c.volume * (1 - progress) * camera(tail.c, tail.offset).gain) / 100,
       force,
     );
   if (s?.type === "video")
@@ -595,7 +612,7 @@ function paint(force = false) {
       s,
       pos.c.start + pos.offset * pos.c.speed,
       pos.c.speed,
-      pos.c.volume * progress,
+      (pos.c.volume * progress * camera(pos.c, pos.offset).gain) / 100,
       force || (switched && !tail),
     );
   // Prime the next decoder while its neighbour is still playing.
@@ -678,6 +695,7 @@ function paint(force = false) {
   )
     $("scroll").scrollLeft = Math.max(0, x - 40);
   if ($("progress")) $("progress").value = t / (end() || 1);
+  if (tab === "Keyframes" && $("cameraTime") && !box.open) updateCameraPanel();
 }
 function stop() {
   attenuation = 1;
@@ -767,7 +785,22 @@ function timeline() {
             esc(src(c).name) +
             " • " +
             duration(c).toFixed(1) +
-            "s</span></div>",
+            "s</span>" +
+            (c.cameraKeys || [])
+              .filter((k) => k.time >= c.start && k.time <= c.end)
+              .map(
+                (k) =>
+                  '<i class="keyDot" style="left:' +
+                  Math.min(
+                    98,
+                    ((k.time - c.start) * 100) /
+                      c.speed /
+                      advance(state.clips, i),
+                  ) +
+                  '%"></i>',
+              )
+              .join("") +
+            "</div>",
         )
         .join("") +
       "</div>" +
@@ -859,6 +892,12 @@ function refresh() {
   paint(true);
 }
 function openTab(k) {
+  if (
+    k === "Keyframes" &&
+    current() &&
+    (t < at(index) || t > at(index) + duration(current()))
+  )
+    seek(at(index));
   tab = k;
   aside.classList.remove("fold");
   aside.scrollTop = 0;
@@ -1510,15 +1549,142 @@ function transitionPanel() {
     )
     .catch(() => {});
 }
+function keyOffset() {
+  return clamp(t - at(index), 0, duration(current()));
+}
+function updateCameraPanel() {
+  const c = current(),
+    off = keyOffset(),
+    v = camera(c, off),
+    time = sourceTime(c, off);
+  $("cameraTime").value = off;
+  $("cameraClock").textContent = off.toFixed(2) + " s";
+  $("cameraCurve").value = v.curve || "Smooth";
+  for (const [key] of controls) {
+    const output = $("out-" + key);
+    output.textContent = +v[key].toFixed(2);
+    const input = $("cam-" + key);
+    if (document.activeElement !== input || running) input.value = v[key];
+  }
+  let has = false;
+  document.querySelectorAll("[data-point]").forEach((el) => {
+    const hit = near(+el.dataset.point, time);
+    el.classList.toggle("active", hit);
+    has ||= hit;
+  });
+  $("removePoint").disabled = !has;
+  $("addPoint").disabled = has;
+}
+function cameraPanel(c) {
+  if (!c) return html("panel", picker("Import media"));
+  const keys = (c.cameraKeys || []).filter(
+    (k) => k.time >= c.start && k.time <= c.end,
+  );
+  html(
+    "panel",
+    "<strong>" +
+      esc(src(c).name) +
+      '</strong><label><output id="cameraClock"></output>Clip time<input type="range" id="cameraTime" step="any" min="0" max="' +
+      duration(c) +
+      '"></label>' +
+      '<div class="keyStrip">' +
+      keys
+        .map(
+          (k) =>
+            '<button data-point="' +
+            k.time +
+            '">◆ ' +
+            ((k.time - c.start) / c.speed).toFixed(2) +
+            "</button>",
+        )
+        .join("") +
+      "</div>" +
+      '<div class="grid">' +
+      action("addPoint", "Add key", "primary") +
+      action("removePoint", "Delete key") +
+      "</div>" +
+      '<label>To next key<select id="cameraCurve">' +
+      curves.map((v) => "<option>" + v + "</option>").join("") +
+      "</select></label>" +
+      "<small>Drag the picture or adjust a slider to set a key. Changes are relative to Clip controls.</small>" +
+      controls
+        .map(
+          ([k, label, min, max]) =>
+            '<label><output id="out-' +
+            k +
+            '"></output>' +
+            label +
+            '<input type="range" id="cam-' +
+            k +
+            '" min="' +
+            min +
+            '" max="' +
+            max +
+            '" step="0.5"></label>',
+        )
+        .join("") +
+      action("clearPath", "Clear animation keys"),
+  );
+  const jump = (off) => {
+    seek(at(index) + off);
+    updateCameraPanel();
+  };
+  $("cameraTime").oninput = (e) => jump(+e.target.value);
+  document
+    .querySelectorAll("[data-point]")
+    .forEach(
+      (el) =>
+        (el.onclick = () => jump((+el.dataset.point - c.start) / c.speed)),
+    );
+  function edit(patch) {
+    const off = keyOffset();
+    change(() => {
+      t = at(index) + off;
+      setCamera(c, off, patch);
+    });
+  }
+  on("addPoint", () => edit({}));
+  on("removePoint", () =>
+    change(() => {
+      const time = sourceTime(c, keyOffset());
+      c.cameraKeys = c.cameraKeys.filter((k) => !near(k.time, time));
+    }),
+  );
+  on("clearPath", () => change(() => delete c.cameraKeys));
+  $("cameraCurve").onchange = (e) => edit({ curve: e.target.value });
+  for (const [key] of controls) {
+    const el = $("cam-" + key);
+    let editing = false;
+    el.oninput = () => {
+      stop();
+      if (!editing) remember();
+      editing = true;
+      const off = keyOffset();
+      t = at(index) + off;
+      setCamera(c, off, { [key]: +el.value });
+      timeline();
+      paint(true);
+    };
+    el.onchange = () => {
+      editing = false;
+      cameraPanel(c);
+    };
+  }
+  updateCameraPanel();
+}
 function panel() {
   let c = current(),
     target = c,
     s = "",
     l = state.texts[textIndex],
     m = state.music;
-  canvas.classList.toggle("moveable", tab === "Layers" || tab === "Text");
+  canvas.classList.toggle(
+    "moveable",
+    tab === "Layers" || tab === "Text" || tab === "Keyframes",
+  );
   $("section").textContent = tab;
   Object.keys(tabs).forEach((k) => $(k).classList.toggle("active", k === tab));
+  if (tab === "Keyframes") return cameraPanel(c);
   if (tab === "Transitions") return transitionPanel();
   if (tab === "Nodes") return graphPanel();
   if (tab === "Layers") return layerPanel();
@@ -1666,6 +1832,7 @@ function panel() {
       "<strong>" +
       esc(src(c).name) +
       "</strong>" +
+      action("goKeys", "◆ Animate with keyframes") +
       range("start", "In (s)", 0, c.end - 0.08, 0.01) +
       range("end", "Out (s)", c.start + 0.08, src(c).length, 0.01) +
       range("speed", "Playback speed", 0.25, 4, 0.05) +
@@ -1809,6 +1976,7 @@ function panel() {
       });
     });
   });
+  bind("goKeys", () => openTab("Keyframes"));
   bind("fit", () => change(() => (c.fill = !c.fill)));
   bind("flip", () => change(() => (c.mirror = !c.mirror)));
   bind("reset", () =>
@@ -2177,6 +2345,9 @@ async function analyze() {
             ? "Lead with a face. Alternate detail shots and wider scenes, then return to the subject."
             : "Open wide, move into details and finish with a steady shot.") +
         "</p>" +
+        '<label>Camera moves<select id="autoMoves"><option>Off</option><option>Alternate zoom</option><option>Punch in</option>' +
+        (faces ? "<option>Follow faces</option>" : "") +
+        "</select></label><small>Creates editable keys on clips without an existing keyframe path.</small>" +
         '<label>Transitions<select id="autoTransition">' +
         transitions.map((name) => "<option>" + name + "</option>").join("") +
         "</select></label>" +
@@ -2211,13 +2382,18 @@ async function analyze() {
     );
     const picks = [...box.querySelectorAll("[data-pick]")];
     let sequence = shots.map((_, i) => i);
-    const chosen = () =>
-      arrange(
+    const chosen = () => {
+      const cut = arrange(
         sequence.filter((i) => picks[i].checked).map((i) => shots[i]),
         $("beatMatch")?.checked ? state.music : null,
         $("autoTransition").value,
         $("hook").checked,
       );
+      cut.list = cut.list.map((c, i) =>
+        directShot(c, $("autoMoves").value, result.focus.get(c.order), i),
+      );
+      return cut;
+    };
     const frame = $("reviewFrame"),
       button = $("audition");
     let saved, previewRaf;
@@ -2318,7 +2494,13 @@ async function analyze() {
           " s";
       }
     }
-    for (const el of [...picks, $("hook"), $("beatMatch"), $("autoTransition")])
+    for (const el of [
+      ...picks,
+      $("hook"),
+      $("beatMatch"),
+      $("autoTransition"),
+      $("autoMoves"),
+    ])
       if (el) el.onchange = update;
     update();
     on("apply", () => {
@@ -3351,6 +3533,24 @@ for (const node of [canvas, $("tracks")]) {
       finishDrag;
 }
 canvas.onpointerdown = (e) => {
+  if (tab === "Keyframes" && current()) {
+    const c = current(),
+      off = keyOffset(),
+      p = camera(c, off),
+      r = canvas.getBoundingClientRect();
+    const coord = (n) =>
+      clamp(Math.abs(n) < 1 ? 0 : Math.round(n * 10) / 10, -100, 100);
+    beginDrag(e, (dx, dy) => {
+      t = at(index) + off;
+      setCamera(c, off, {
+        x: coord(p.x + (dx * 100) / r.width),
+        y: coord(p.y + (dy * 100) / r.height),
+      });
+      updateCameraPanel();
+      draw();
+    });
+    return;
+  }
   const layer = tab === "Layers" ? layers()[layerIndex] : null;
   const item = layer || (tab === "Text" ? state.texts[textIndex] : null);
   if (
