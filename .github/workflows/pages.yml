@@ -19,7 +19,13 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
       - run: npm test
-      - run: npm run build
+      - name: Check configured providers and build site
+        run: |
+          set -euo pipefail
+          if [[ -n "$VITE_SUPABASE_URL" || -n "$VITE_SUPABASE_PUBLISHABLE_KEY" ]]; then
+            node scripts/check-auth.mjs
+          fi
+          npm run build
         env:
           PAGES_BASE: /editing-app/
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}

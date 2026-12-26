@@ -1,5 +1,32 @@
 # Spliceleaf
 
+## Remove pauses
+
+Select an imported video on the base track and open Audio → Remove pauses from selected clip. Adjust the threshold and minimum pause, check the estimated duration removed and apply. Undo restores the full edit. This measures volume, so background music can hide pauses. It decodes up to 20 minutes of source audio in memory. Other layers and titles keep their original timestamps.
+
+## Native installation with a paired Mac
+
+With Xcode signed in, select a development team and pair an unlocked iPhone in Devices and Simulators. Enable Developer Mode on the phone if required. With Node 22, npm and CocoaPods installed on the Mac, run the following from the repository root using the team and device identifiers shown by Xcode.
+
+```sh
+APPLE_TEAM_ID=YOURTEAMID IPHONE_UDID=YOUR_DEVICE_IDENTIFIER bash scripts/install-iphone.sh
+```
+
+The script authorizes Xcode to register that device, create a development provisioning profile, sign the build, verify it, install and launch it. It defaults to a team-specific bundle ID. Set IOS_BUNDLE_ID to use an existing registered identifier. Development profiles expire and require reinstallation. The unsigned CI archive alone cannot be installed.
+
+## Configure hosted authentication
+
+Use a dedicated Supabase project named `spliceleaf`. The management script replaces that project's site URL, redirect list and Google, Apple and Twilio SMS settings, enables signup and disables automatic phone confirmation. It does not register developer accounts. Register the Supabase callback `https://<project-ref>.supabase.co/auth/v1/callback` with both Google and Apple. Use a verified Twilio Messaging Service with authorized senders. Set SMS limits and allowed countries before enabling traffic.
+
+Supply these process environment variables only to the local administrator script through a secret manager.
+
+- SUPABASE_PROJECT_REF, SUPABASE_ACCESS_TOKEN, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY
+- GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+- APPLE_SERVICES_ID, APPLE_CLIENT_SECRET (signed Apple client JWT, renewed before expiry)
+- TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_MESSAGING_SERVICE_SID
+
+Run `node scripts/setup-auth.mjs` for a read-only project check. Add `--apply` to write the provider settings and check public availability. Only the two VITE variables belong in GitHub Actions variables. Redeploy Pages and rebuild mobile apps. Validate real consent, SMS delivery and returning-user sessions separately. Provider flags alone cannot verify those interactions.
+
 ## Install on iPhone
 
 Open [Spliceleaf in Safari](https://ayush-h-mane.github.io/editing-app/), tap Share → Add to Home Screen, enable Open as Web App if shown, then tap Add. Launch from the new icon while online and allow the first download (about 124 MiB including AI assets) to finish before using it offline. Create your device profile in the installed app. Safari and the Home Screen app may have separate storage. Export important projects before clearing data.

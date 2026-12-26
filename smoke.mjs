@@ -123,6 +123,17 @@ try {
   await p.waitForFunction(() =>
     document.querySelector(".clip")?.textContent.includes("test.webm"),
   );
+  await click("Audio");
+  await click("silence");
+  await p.waitForSelector("#keepSpeech");
+  await p.selectOption("#gap", "0.35");
+  console.log("Pause analysis", await p.innerText("#status"));
+  assert(await p.locator("#keepSpeech").isEnabled());
+  const beforeTrim = await p.innerText("#length");
+  await click("keepSpeech");
+  assert.notEqual(await p.innerText("#length"), beforeTrim);
+  await click("undo");
+  assert.equal(await p.innerText("#length"), beforeTrim);
   await click("magic");
   await click("analyze");
   await p.waitForSelector("#apply", { timeout: 35000 });
