@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { redirect } from "../src/providers.js";
 import { check } from "./check-auth.mjs";
+import { appleSecret } from "./apple-secret.mjs";
 
 const site = "https://ayush-h-mane.github.io/editing-app/";
 export async function provision(env, request = fetch, apply = false) {
@@ -30,10 +31,9 @@ export async function provision(env, request = fetch, apply = false) {
       "APPLE_SERVICES_ID",
       /^[\w-]+(\.[\w-]+)+$/,
     ),
-    external_apple_secret: requireField(
-      "APPLE_CLIENT_SECRET",
-      /^[\w-]+\.[\w-]+\.[\w-]+$/,
-    ),
+    external_apple_secret: env.APPLE_P8_PATH
+      ? appleSecret(env)
+      : requireField("APPLE_CLIENT_SECRET", /^[\w-]+\.[\w-]+\.[\w-]+$/),
     external_phone_enabled: true,
     sms_autoconfirm: false,
     sms_provider: "twilio",

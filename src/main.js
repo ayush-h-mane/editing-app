@@ -2,6 +2,7 @@ import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { cloudLogin, identity } from "./providers.js";
 import { speechCuts } from "./silence.js";
+import { pack, unpack } from "./archive.js";
 import { Workflow } from "lucide";
 import { vault, signedIn, login } from "./vault.js";
 import { match, processFrame, cueList } from "./studio.js";
@@ -223,6 +224,9 @@ async function source(file, id = crypto.randomUUID()) {
     element[type === "image" ? "onload" : "onloadeddata"] = resolve;
     element.onerror = () => reject(Error("Cannot decode " + file.name));
     element.src = url;
+  }).catch((error) => {
+    URL.revokeObjectURL(url);
+    throw error;
   });
   let length = type === "image" ? 5 : element.duration;
   if (!Number.isFinite(length) && type !== "image") {
@@ -234,8 +238,10 @@ async function source(file, id = crypto.randomUUID()) {
     length = element.duration;
     element.currentTime = 0;
   }
-  if (!Number.isFinite(length) || length < 0.08)
+  if (!Number.isFinite(length) || length < 0.08) {
+    URL.revokeObjectURL(url);
     throw Error("Invalid duration");
+  }
   const s = {
     file,
     type,
@@ -1640,18 +1646,19 @@ async function request(table, method, ...args) {
     tx.onabort = () => reject(tx.error);
   });
 }
+function projectData() {
+  const ids = new Set(
+    [...state.clips, ...layers(), state.music].filter(Boolean).map((c) => c.id),
+  );
+  const files = [...ids]
+    .filter((id) => id !== "demo")
+    .map((id) => [id, sources.get(id).file]);
+  return { state: structuredClone(state), files };
+}
 on("save", async () => {
   stop();
   try {
-    const ids = new Set(
-      [...state.clips, ...layers(), state.music]
-        .filter(Boolean)
-        .map((c) => c.id),
-    );
-    const files = [...ids]
-      .filter((id) => id !== "demo")
-      .map((id) => [id, sources.get(id).file]);
-    await store("put", { state, files }, state.name);
+    await store("put", projectData(), state.name);
     dirty = false;
     toast("Saved on this device · " + state.name);
   } catch (e) {
@@ -1662,11 +1669,69 @@ on("load", async () => {
   try {
     const keys = await store("getAllKeys");
     modal(
-      "Local drafts",
-      keys.length
-        ? keys.map((k, i) => action("draft" + i, esc(k))).join("")
-        : "<p>Save a project to open it here.</p>",
+      "Projects",
+      action("archive", "Export editable project") +
+        '<label>Open a .leaf project<input id="restoreProject" type="file"></label><small>Project files include original media and are unencrypted. Open only trusted files.</small><h3>Local drafts</h3>' +
+        (keys.length
+          ? keys.map((k, i) => action("draft" + i, esc(k))).join("")
+          : "<p>Save a project to open it here.</p>"),
     );
+    on("archive", async () => {
+      try {
+        const archive = pack(projectData());
+        await deliver(
+          archive,
+          (state.name.replace(/[^a-z0-9_-]/gi, "_") || "project") + ".leaf",
+        );
+      } catch (e) {
+        $("status").textContent = e.message;
+      }
+    });
+    $("restoreProject").onchange = async (e) => {
+      const picker = e.target,
+        file = picker.files[0];
+      if (!file) return;
+      const added = [];
+      picker.disabled = true;
+      const buttons = [...box.querySelectorAll("button:not(#close)")];
+      buttons.forEach((button) => (button.disabled = true));
+      const status = $("status");
+      status.textContent = "Checking project…";
+      const active = () => picker.isConnected && box.open;
+      try {
+        const draft = await unpack(file);
+        for (const [id, f] of draft.files) {
+          if (!active()) throw Error("Cancelled");
+          status.textContent = "Opening " + f.name;
+          await source(f, id);
+          added.push(id);
+        }
+        if (!active()) throw Error("Cancelled");
+        const previous = state;
+        try {
+          change(() => {
+            state = draft.state;
+            index = textIndex = layerIndex = t = 0;
+            tab = "Media";
+          });
+        } catch (error) {
+          state = previous;
+          refresh();
+          throw error;
+        }
+        box.close();
+        toast("Project opened · Save to keep a local copy");
+      } catch (err) {
+        for (const id of added) {
+          URL.revokeObjectURL(sources.get(id).url);
+          sources.delete(id);
+        }
+        status.textContent = err.message;
+        picker.disabled = false;
+        buttons.forEach((button) => (button.disabled = false));
+        picker.value = "";
+      }
+    };
     keys.forEach((k, i) =>
       on("draft" + i, async () => {
         try {

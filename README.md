@@ -1,5 +1,11 @@
 # Spliceleaf
 
+## Move an editable project between devices
+
+Open the folder button → Export editable project. Transfer the downloaded `.leaf` file to the other device and use the folder button → Open a .leaf project. Save to create a local draft. Undo restores the previous edit. The file includes the original media used by the timeline, even the trimmed portions, plus titles, grades, nodes, keyframes and audio settings. Unused library items and account details stay behind.
+
+These exports are unencrypted, even for device profiles. Only open trusted files. Media codecs must be supported on the receiving device. The project manifest is limited to 8 MiB and 500 media files.
+
 ## Remove pauses
 
 Select an imported video on the base track and open Audio → Remove pauses from selected clip. Adjust the threshold and minimum pause, check the estimated duration removed and apply. Undo restores the full edit. This measures volume, so background music can hide pauses. It decodes up to 20 minutes of source audio in memory. Other layers and titles keep their original timestamps.
@@ -22,7 +28,7 @@ Supply these process environment variables only to the local administrator scrip
 
 - SUPABASE_PROJECT_REF, SUPABASE_ACCESS_TOKEN, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY
 - GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
-- APPLE_SERVICES_ID, APPLE_CLIENT_SECRET (signed Apple client JWT, renewed before expiry)
+- APPLE_SERVICES_ID plus either APPLE_CLIENT_SECRET or the local Sign in with Apple key settings APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_P8_PATH. The key path takes precedence. Keep the registered .p8 outside the repository. The local setup script signs a 150-day client JWT in memory. Rerun setup before it expires. This key is separate from iPhone app signing.
 - TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_MESSAGING_SERVICE_SID
 
 Run `node scripts/setup-auth.mjs` for a read-only project check. Add `--apply` to write the provider settings and check public availability. Only the two VITE variables belong in GitHub Actions variables. Redeploy Pages and rebuild mobile apps. Validate real consent, SMS delivery and returning-user sessions separately. Provider flags alone cannot verify those interactions.

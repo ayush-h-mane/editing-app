@@ -37,16 +37,35 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
               if (document.querySelectorAll('.clip').length !== 2) return 'FAIL timeline';
               get('undo').click();
               if (document.querySelectorAll('.clip').length !== 1) return 'FAIL undo';
-              return 'PASS WebKit editor, guest, titles, duplicate and undo';
+              get('load').click();
+              return 'CHECK_PROJECTS';
             })()
             """
             view.evaluateJavaScript(js) { result, error in
                 let status = result as? String ?? error?.localizedDescription ?? "FAIL missing result"
+                if status == "CHECK_PROJECTS" {
+                    self.checkProjects(view, remaining: 20)
+                    return
+                }
                 if remaining > 0 && status == "WAIT" {
                     self.runStudioTest(remaining: remaining - 1)
                 } else {
                     try? status.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("studio-result"), atomically: true, encoding: .utf8)
                 }
+            }
+        }
+    }
+    private func checkProjects(_ view: WKWebView, remaining: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            let js = "!!document.querySelector('dialog[open] #archive') && document.getElementById('restoreProject')?.type === 'file'"
+            view.evaluateJavaScript(js) { result, _ in
+                let ready = result as? Bool == true
+                if !ready && remaining > 0 {
+                    self.checkProjects(view, remaining: remaining - 1)
+                    return
+                }
+                let message = ready ? "PASS WebKit editor, guest, titles, duplicate, undo and project controls" : "FAIL projects"
+                try? message.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("studio-result"), atomically: true, encoding: .utf8)
             }
         }
     }

@@ -177,6 +177,21 @@ try {
     document.querySelector(".video")?.textContent.includes("roundtrip.mp4"),
   );
   await click("load");
+  const projectDownload = p.waitForEvent("download", { timeout: 5000 });
+  await click("archive");
+  const project = await projectDownload;
+  assert(project.suggestedFilename().endsWith(".leaf"));
+  await click("close");
+  await click("remove");
+  assert.equal(await p.locator(".video .clip").count(), 1);
+  await click("load");
+  await p.setInputFiles("dialog[open] #restoreProject", await project.path());
+  await p.waitForSelector("dialog:not([open])", { state: "attached" });
+  assert.equal(await p.locator(".video .clip").count(), 2);
+  assert.equal(await p.locator(".overlayTrack").count(), 2);
+  await click("undo");
+  assert.equal(await p.locator(".video .clip").count(), 1);
+  await click("load");
   await click("draft0");
   await p.waitForSelector("dialog:not([open])", { state: "attached" });
   await p.setViewportSize({ width: 390, height: 844 });
