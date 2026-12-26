@@ -88,6 +88,10 @@ try {
   await click("Audio");
   await click("scanAudio");
   await p.waitForSelector("#wave");
+  await p.locator("[data-key=duck]").press("End");
+  assert.equal(await p.inputValue("[data-key=duckThreshold]"), "-36");
+  await p.locator("[data-key=duckThreshold]").press("ArrowUp");
+  assert.equal(await p.inputValue("[data-key=duckThreshold]"), "-35");
   await p.locator("[data-mix=bass]").press("ArrowRight");
   await click("Color");
   await p.locator("[data-key=warmth]").press("ArrowRight");

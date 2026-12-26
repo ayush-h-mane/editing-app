@@ -7,6 +7,13 @@ if [[ -z "${IPHONE_UDID:-}" ]]; then IPHONE_UDID=$(node scripts/detect-iphone.mj
 if [[ -z "${APPLE_TEAM_ID:-}" ]]; then APPLE_TEAM_ID=$(node scripts/detect-iphone.mjs team); fi
 [[ $APPLE_TEAM_ID =~ ^[A-Z0-9]{10}$ && $IPHONE_UDID =~ ^[a-fA-F0-9-]{20,40}$ ]] || exit 2
 bundle=${IOS_BUNDLE_ID:-studio.spliceleaf.editor.$APPLE_TEAM_ID}
+apple=NO
+rights=""
+if [[ "${IOS_NATIVE_APPLE:-false}" == true ]]; then
+  bundle=${IOS_BUNDLE_ID:-studio.spliceleaf.editor}
+  apple=YES
+  rights=App/StudioApple.entitlements
+fi
 [[ $bundle =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || exit 2
 xcrun devicectl device info details --device "$IPHONE_UDID" >/dev/null
 unset PAGES_BASE
@@ -17,7 +24,8 @@ derived="$HOME/Library/Developer/Xcode/DerivedData/Spliceleaf-$bundle"
 xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
   -destination "platform=iOS,id=$IPHONE_UDID" -derivedDataPath "$derived" \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
-  DEVELOPMENT_TEAM="$APPLE_TEAM_ID" SPLICELEAF_APP_ID="$bundle" build
+  DEVELOPMENT_TEAM="$APPLE_TEAM_ID" SPLICELEAF_APP_ID="$bundle" \
+  SPLICELEAF_APPLE="$apple" SPLICELEAF_RIGHTS="$rights" build
 app="$derived/Build/Products/Debug-iphoneos/App.app"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$bundle"
 codesign --verify --deep --strict "$app"

@@ -4,6 +4,7 @@ import { cloudLogin, identity, providerList } from "./providers.js";
 import { speechCuts } from "./silence.js";
 import { pack, unpack } from "./archive.js";
 import { compileLut } from "./lut.js";
+import { audioPeak, duckGain } from "./finish.js";
 import { Workflow } from "lucide";
 import { vault, signedIn, login } from "./vault.js";
 import { match, processFrame, cueList } from "./studio.js";
@@ -55,7 +56,7 @@ import {
 } from "lucide";
 import { clamp, duration, total, position, split } from "./core";
 import { vista } from "./demo";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 const $ = (id) => document.getElementById(id),
   html = (id, s) => ($(id).innerHTML = s),
   icon = (i) => createElement(i).outerHTML;
@@ -469,6 +470,25 @@ function sync(s, time, speed, volume, force) {
   }
   if (running && v.paused && !v.ended) v.play().catch(() => {});
 }
+let attenuation = 1,
+  lastMixTime = 0;
+const meterSamples = new Float32Array(1024);
+function foregroundLevel(source) {
+  if (
+    !source?.gain ||
+    !running ||
+    source.element.paused ||
+    source.element.seeking
+  )
+    return 0;
+  if (!source.meter) {
+    source.meter = ctx.createAnalyser();
+    source.meter.fftSize = meterSamples.length;
+    source.gain.connect(source.meter);
+  }
+  source.meter.getFloatTimeDomainData(meterSamples);
+  return audioPeak(meterSamples);
+}
 function paint(force = false) {
   mix?.update(state.mix || {});
   let pos = position(state.clips, t),
@@ -486,6 +506,8 @@ function paint(force = false) {
       pos.c.volume,
       force,
     );
+  const m = state.music;
+  let foreground = m?.duck ? foregroundLevel(s) : 0;
   for (const layer of layers()) {
     const local = t - layer.start,
       s = src(layer);
@@ -501,9 +523,20 @@ function paint(force = false) {
       pose(layer, local).volume * strength(layer, local),
       force || s.element.paused,
     );
+    if (m?.duck) foreground = Math.max(foreground, foregroundLevel(s));
   }
-  let m = state.music;
   if (m) {
+    const now = ctx?.currentTime ?? 0;
+    attenuation = running
+      ? duckGain(
+          foreground,
+          m.duck,
+          m.duckThreshold ?? -36,
+          attenuation,
+          now - lastMixTime,
+        )
+      : 1;
+    lastMixTime = now;
     const time = t - m.delay + m.offset;
     if (t >= m.delay && time < src(m).length)
       sync(
@@ -511,6 +544,7 @@ function paint(force = false) {
         time,
         1,
         m.volume *
+          attenuation *
           strength(
             {
               fade: m.fade,
@@ -536,6 +570,8 @@ function paint(force = false) {
   if ($("progress")) $("progress").value = t / (end() || 1);
 }
 function stop() {
+  attenuation = 1;
+  lastMixTime = ctx?.currentTime ?? 0;
   running = false;
   cancelAnimationFrame(raf);
   html("play", icon(Play));
@@ -1118,6 +1154,11 @@ function panel() {
         range("offset", "Skip intro (s)", 0, src(m).length, 0.01) +
         range("delay", "Timeline start (s)", 0, end(), 0.01) +
         range("fade", "Fade in / out (s)", 0, 8, 0.05) +
+        range("duck", "Auto-duck background (dB)", 0, 30) +
+        (m.duck
+          ? range("duckThreshold", "Trigger level (dB)", -60, -6) +
+            "<small>Reduces music when video or layer audio rises above the trigger.</small>"
+          : "") +
         action("scanAudio", "Analyze waveform and beats") +
         (m.peaks
           ? '<canvas class="monitor" width="512" height="100" id="wave"></canvas><small>' +
@@ -1507,6 +1548,7 @@ function panel() {
         remember();
         editing = true;
       }
+      if (key === "duck") target.duckThreshold ??= -36;
       target[key] = el.type === "range" ? +el.value : el.value;
       if ($("val" + key)) $("val" + key).textContent = el.value;
       if (target === c) {
@@ -2429,7 +2471,12 @@ function localAccount() {
   };
 }
 
-const cloud = auth ? cloudLogin(auth, native, Browser) : null;
+const appleLogin =
+  Capacitor.getPlatform() === "ios" &&
+  Capacitor.isPluginAvailable("StudioAppleLogin")
+    ? registerPlugin("StudioAppleLogin")
+    : null;
+const cloud = auth ? cloudLogin(auth, native, Browser, appleLogin) : null;
 const enabledProviders = auth
   ? providerList(import.meta.env.VITE_AUTH_PROVIDERS)
   : [];
@@ -2497,7 +2544,9 @@ async function account() {
       }
     });
   for (const provider of enabledProviders.filter((name) => name !== "phone"))
-    run(provider, () => cloud.start(provider));
+    run(provider, async () => {
+      if (await cloud.start(provider)) completeLogin();
+    });
   run("send", async () => {
     const data = identity($("identity").value);
     if (data.phone && !enabledProviders.includes("phone"))

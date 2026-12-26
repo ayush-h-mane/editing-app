@@ -77,6 +77,10 @@ test("configuration defaults to dry run and uses separate public readiness crede
       const settings = JSON.parse(opts.body);
       assert.equal(settings.sms_autoconfirm, false);
       assert.equal(settings.external_apple_enabled, true);
+      assert.equal(
+        settings.external_apple_additional_client_ids,
+        "studio.spliceleaf.editor",
+      );
       assert.equal(settings.external_google_enabled, true);
       assert.equal(settings.external_phone_enabled, true);
       assert.match(
@@ -97,11 +101,14 @@ test("configuration defaults to dry run and uses separate public readiness crede
   };
   assert.equal((await provision(env, send)).dryRun, true);
   assert.equal(calls.length, 1);
-  assert.deepEqual(await provision(env, send, true), {
-    google: true,
-    apple: true,
-    phone: true,
-    signup: true,
-  });
+  assert.deepEqual(
+    await provision({ ...env, IOS_NATIVE_APPLE: "true" }, send, true),
+    {
+      google: true,
+      apple: true,
+      phone: true,
+      signup: true,
+    },
+  );
   assert.equal(calls.length, 4);
 });

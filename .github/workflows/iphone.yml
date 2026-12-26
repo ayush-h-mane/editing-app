@@ -34,16 +34,20 @@ jobs:
           npm run build
           npx cap sync ios
       - name: Compile physical iPhone Release app
+        env:
+          SPLICELEAF_APPLE: ${{ vars.IOS_NATIVE_APPLE == 'true' && 'YES' || 'NO' }}
         run: |
           set -euo pipefail
+          python3 -B scripts/test_profile.py
           bash -n scripts/install-iphone.sh
           xcrun devicectl device install app --help >/dev/null
           xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphoneos -showBuildSettings SPLICELEAF_APP_ID=studio.spliceleaf.editor.testing > "$RUNNER_TEMP/settings"
           grep -F 'PRODUCT_BUNDLE_IDENTIFIER = studio.spliceleaf.editor.testing' "$RUNNER_TEMP/settings"
-          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Derived" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/compile.log" | tail -60
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Derived" ARCHS=arm64 SPLICELEAF_APPLE="$SPLICELEAF_APPLE" CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/compile.log" | tail -60
           mkdir Payload
           ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/App.app" Payload/App.app
           app=Payload/App.app
+          test "$(plutil -extract SpliceleafAppleLogin raw "$app/Info.plist")" = "$SPLICELEAF_APPLE"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = studio.spliceleaf.editor
           test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$app/Info.plist")" = iPhoneOS
           test "$(lipo -archs "$app/App")" = arm64

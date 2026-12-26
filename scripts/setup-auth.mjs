@@ -34,6 +34,13 @@ export async function provision(env, request = fetch, apply = false) {
   if (enabled.includes("apple"))
     Object.assign(settings, {
       external_apple_enabled: true,
+      ...(env.IOS_NATIVE_APPLE === "true"
+        ? {
+            external_apple_additional_client_ids: env.IOS_BUNDLE_ID
+              ? requireField("IOS_BUNDLE_ID", /^[\w-]+(\.[\w-]+)+$/)
+              : "studio.spliceleaf.editor",
+          }
+        : {}),
       external_apple_client_id: requireField(
         "APPLE_SERVICES_ID",
         /^[\w-]+(\.[\w-]+)+$/,

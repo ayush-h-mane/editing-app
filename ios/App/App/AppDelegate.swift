@@ -28,6 +28,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             (() => {
               const get = id => document.getElementById(id);
               if (!get('guest') || !get('canvas')?.width) return 'WAIT';
+              if (typeof window.Capacitor?.Plugins?.StudioAppleLogin?.authorize !== 'function') return 'FAIL Apple bridge';
               get('guest').click();
               get('Text').click();
               get('addText').click();

@@ -27,7 +27,7 @@ jobs:
       - name: Compile iPhone Simulator app
         run: |
           set -o pipefail
-          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Derived" CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/compile.log" | tail -40
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Derived" SPLICELEAF_APPLE=YES CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/compile.log" | tail -40
           ditto -c -k --keepParent "$RUNNER_TEMP/Derived/Build/Products/Debug-iphonesimulator/App.app" Spliceleaf-simulator.zip
       - name: Launch and exercise the timeline in WebKit
         run: |

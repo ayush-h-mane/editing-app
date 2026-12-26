@@ -31,6 +31,14 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(rights["get-task-allow"])
         self.assertNotIn("unneeded", rights)
 
+    def test_apple_login_is_explicit_and_requires_entitlement(self):
+        apple = "com.apple.developer.applesignin"
+        with self.assertRaisesRegex(ValueError, "Sign in with Apple"):
+            authorize(self.profile, self.bundle, self.identity, True)
+        self.profile["Entitlements"][apple] = ["Default"]
+        self.assertEqual(authorize(self.profile, self.bundle, self.identity, True)[1][apple], ["Default"])
+        self.assertNotIn(apple, authorize(self.profile, self.bundle, self.identity)[1])
+
     def test_invalid_profiles(self):
         for patch in [
             {"ExpirationDate": datetime.datetime(2000, 1, 1)},

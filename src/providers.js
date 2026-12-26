@@ -41,7 +41,7 @@ export function callbackCode(raw) {
   const codes = u.searchParams.getAll("code");
   return codes.length === 1 && codes[0] ? codes[0] : null;
 }
-export function cloudLogin(auth, native, browser) {
+export function cloudLogin(auth, native, browser, apple) {
   const checked = async (promise) => {
     const { data, error } = await promise;
     if (error) throw error;
@@ -52,6 +52,26 @@ export function cloudLogin(auth, native, browser) {
     async start(provider) {
       if (!["google", "apple"].includes(provider))
         throw Error("Unknown provider");
+      if (native && provider === "apple" && apple) {
+        if (pending) throw Error("Sign-in is already in progress.");
+        pending = true;
+        try {
+          const nonce = Array.from(
+            crypto.getRandomValues(new Uint8Array(32)),
+            (byte) => byte.toString(16).padStart(2, "0"),
+          ).join("");
+          const { token } = await apple.authorize({ nonce });
+          if (!token) throw Error("Apple returned no identity token.");
+          const data = await checked(
+            auth.signInWithIdToken({ provider, token, nonce }),
+          );
+          if (!data?.session?.user?.id)
+            throw Error("Apple sign-in did not create a session.");
+          return true;
+        } finally {
+          pending = false;
+        }
+      }
       const data = await checked(
         auth.signInWithOAuth({
           provider,

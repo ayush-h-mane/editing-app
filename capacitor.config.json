@@ -2,5 +2,6 @@
   "appId": "studio.spliceleaf.editor",
   "appName": "Spliceleaf",
   "webDir": "dist",
+  "loggingBehavior": "none",
   "android": { "adjustMarginsForEdgeToEdge": "force" }
 }

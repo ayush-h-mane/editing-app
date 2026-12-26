@@ -1,6 +1,51 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cloudLogin, identity, callbackCode, redirect } from "./providers.js";
+test("native Apple login binds each token to the original nonce and requires a session", async () => {
+  let nonce,
+    response = { data: { session: { user: { id: "abc" } } } };
+  const used = new Set();
+  const client = cloudLogin(
+    {
+      signInWithIdToken: async (input) => {
+        assert.deepEqual(input, {
+          provider: "apple",
+          token: "test-token",
+          nonce,
+        });
+        return response;
+      },
+    },
+    true,
+    { open: assert.fail },
+    {
+      authorize: async (input) => {
+        nonce = input.nonce;
+        assert.match(nonce, /^[a-f0-9]{64}$/);
+        assert.ok(!used.has(nonce));
+        used.add(nonce);
+        return { token: "test-token" };
+      },
+    },
+  );
+  assert.equal(await client.start("apple"), true);
+  response = { data: {} };
+  await assert.rejects(client.start("apple"), /session/);
+  response = { error: Error("Rejected by server") };
+  await assert.rejects(client.start("apple"), /Rejected/);
+  assert.equal(used.size, 3);
+});
+test("cancelled and empty Apple credentials never reach the token exchange", async () => {
+  let attempts = 0;
+  const client = cloudLogin({ signInWithIdToken: assert.fail }, true, null, {
+    authorize: async () => {
+      if (!attempts++) throw Error("Cancelled");
+      return {};
+    },
+  });
+  await assert.rejects(client.start("apple"), /Cancelled/);
+  await assert.rejects(client.start("apple"), /identity token/);
+});
 test("only international phone numbers and email are accepted", () => {
   assert.deepEqual(identity("+1 (202) 555-0119"), { phone: "+12025550119" });
   assert.deepEqual(identity(" example@example.test "), {

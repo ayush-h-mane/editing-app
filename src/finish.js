@@ -1,5 +1,20 @@
 import { clamp } from "./core.js";
 import { applyLut, compileLut } from "./lut.js";
+export function audioPeak(samples) {
+  let energy = 0;
+  for (const v of samples) energy += v * v;
+  return Math.sqrt(energy / Math.max(1, samples.length));
+}
+export function duckGain(level, depth, threshold, previous, elapsed) {
+  if (!depth) return 1;
+  const db = 20 * Math.log10(Math.max(1e-8, level));
+  const amount = clamp((db - threshold) / 6, 0, 1);
+  const target = 10 ** ((-clamp(depth, 0, 30) * amount) / 20);
+  const response = target < previous ? 0.035 : 0.35;
+  return (
+    target + (previous - target) * Math.exp(-Math.max(0, elapsed) / response)
+  );
+}
 export function inspectAudio(samples, rate) {
   const hop = Math.max(1, Math.round(rate * 0.025)),
     energy = [],
