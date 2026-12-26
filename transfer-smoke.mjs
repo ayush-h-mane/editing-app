@@ -54,6 +54,27 @@ try {
   const artifact = await downloading;
   const path = await artifact.path();
   phone = await webkit.launch();
+  // A stalled database must not prevent file-based project recovery.
+  const stalled = await phone.newPage({
+    ...devices["iPhone 13"],
+    serviceWorkers: "block",
+  });
+  await stalled.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, ...rest) {
+      if (name === "spliceleaf") return {};
+      return open.call(this, name, ...rest);
+    };
+  });
+  await stalled.goto(url, { waitUntil: "domcontentloaded" });
+  await stalled.click("#guest");
+  await stalled.click("#load");
+  assert.equal(await stalled.innerText("#draftList"), "Loading drafts…");
+  await stalled.setInputFiles("#restoreProject", path);
+  await stalled.waitForSelector("dialog", { state: "hidden" });
+  assert.equal(await stalled.locator(".overlayTrack").count(), 1);
+  await stalled.close();
+  console.log("Mobile project recovery passed with stalled draft storage");
   const b = await open(phone, devices["iPhone 13"]);
   await b.click("#load");
   const input = b.locator("dialog[open] #restoreProject");
