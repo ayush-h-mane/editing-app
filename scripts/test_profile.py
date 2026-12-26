@@ -1,0 +1,49 @@
+"""Tests for provisioning checks. No private keys or real device identifiers."""
+import datetime
+import hashlib
+import unittest
+
+from profile import authorize
+
+
+class ProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.bundle = "studio.spliceleaf.editor"
+        self.identity = hashlib.sha1(b"sample-cert").hexdigest().upper()
+        self.profile = {
+            "Platform": ["iOS"],
+            "TeamIdentifier": ["APPTEAM"],
+            "ApplicationIdentifierPrefix": ["APPTEAM"],
+            "ProvisionedDevices": ["test-phone"],
+            "DeveloperCertificates": [b"sample-cert"],
+            "ExpirationDate": datetime.datetime(2100, 1, 1),
+            "Entitlements": {
+                "application-identifier": "APPTEAM." + self.bundle,
+                "com.apple.developer.team-identifier": "APPTEAM",
+                "get-task-allow": False,
+                "unneeded": True,
+            },
+        }
+
+    def test_registered_device_profile(self):
+        identity, rights = authorize(self.profile, self.bundle, self.identity)
+        self.assertEqual(identity, self.identity)
+        self.assertFalse(rights["get-task-allow"])
+        self.assertNotIn("unneeded", rights)
+
+    def test_invalid_profiles(self):
+        for patch in [
+            {"ExpirationDate": datetime.datetime(2000, 1, 1)},
+            {"TeamIdentifier": ["OTHERTEAM"]},
+            {"ProvisionedDevices": []},
+            {"DeveloperCertificates": [b"other-cert"]},
+            {"Platform": ["tvOS"]},
+        ]:
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                authorize({**self.profile, **patch}, self.bundle, self.identity)
+        with self.assertRaises(ValueError):
+            authorize(self.profile, "other.bundle", self.identity)
+
+
+if __name__ == "__main__":
+    unittest.main()

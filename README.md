@@ -23,6 +23,22 @@ Use Node 22.12+ with npm. Run `npm ci`, then `npm run dev`. Open the local URL p
 
 Run `npm run android` and open the android directory in Android Studio. For a local debug APK use JDK 21, SDK 35, then run `./gradlew assembleDebug` inside android. Output is app/build/outputs/apk/debug/app-debug.apk. Release builds require your own signing setup. For iOS on macOS, install CocoaPods and Xcode, run `npm run ios`, open ios/App/App.xcworkspace and configure signing. Mobile exports use a temporary app cache file and the system share sheet. Test target devices for codec support before distribution.
 
+## Physical iPhone packaging
+
+Run **iPhone device build** from GitHub Actions on main. Its default output is an unsigned iPhoneOS ARM64 Release IPA. This archive requires Apple signing before installation. The iOS simulator workflow produces a separate Mac simulator app.
+
+For registered-device installation, use a dedicated Apple development or ad hoc provisioning profile covering the intended iPhone and the explicit ID `studio.spliceleaf.editor`. Supply the matching certificate and private key as a password-protected P12. Configure these GitHub Actions secrets in the private repository, never in a commit or chat.
+
+| Secret | Value |
+| --- | --- |
+| IOS_P12_BASE64 | Base64 of the P12 file |
+| IOS_P12_PASSWORD | P12 export password |
+| IOS_PROFILE_BASE64 | Base64 of the provisioning profile |
+
+Select the signing checkbox to use that identity. The workflow checks the platform, expiration, team, bundle ID and matching identity. It verifies the resulting signature and retains the signed artifact for one day. A signed profile must list the actual iPhone UDID. The validation cannot establish whether a particular phone is listed without its UDID. The signed path needs verification with real credentials.
+
+For cloud login, use repository **variables** VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY for the physical iPhone build. Run `node scripts/check-auth.mjs` locally after populating .env.local with these public values. The check reads provider availability only. It cannot verify actual Apple credentials, Google consent or SMS delivery. Leaving both variables absent keeps device accounts active. Use `python -B scripts/test_profile.py` to test provisioning validation without Apple credentials.
+
 ## Cloud sign-in in 1.3
 
 The shipped builds use device accounts. No production OAuth, Apple developer or SMS credentials are bundled. To enable the optional Supabase project, set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY from that project in .env.local or in the build environment. Only a browser publishable key belongs in these variables. Do not put service role keys, SMS tokens or provider secrets in the app.

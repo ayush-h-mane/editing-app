@@ -7,3 +7,9 @@ public/wasm/
 *.log
 .DS_Store
 public/ort/
+*.ipa
+*.p12
+*.mobileprovision
+*.p8
+__pycache__/
+dist-mobile/
