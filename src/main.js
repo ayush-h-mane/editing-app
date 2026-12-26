@@ -1,6 +1,7 @@
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { cloudLogin, identity } from "./providers.js";
+import { speechCuts } from "./silence.js";
 import { Workflow } from "lucide";
 import { vault, signedIn, login } from "./vault.js";
 import { match, processFrame, cueList } from "./studio.js";
@@ -1092,6 +1093,8 @@ function panel() {
         : a.type !== "audio" && (id !== "demo" || sources.size === 1),
     );
     s = picker(tab === "Media" ? "Import media" : "Import audio");
+    if (tab === "Audio" && src(c)?.type === "video")
+      s += action("silence", "Remove pauses from selected clip");
     if (tab === "Audio" && m) {
       target = m;
       s +=
@@ -1357,6 +1360,7 @@ function panel() {
   bind("deleteText", () => change(() => state.texts.splice(textIndex, 1)));
   bind("clearMusic", () => change(() => (state.music = null)));
   bind("analyze", analyze);
+  bind("silence", trimPauses);
   bind("resetMix", () => change(() => (state.mix = { master: 1 })));
   bind("scanAudio", async () => {
     stop();
@@ -1465,6 +1469,56 @@ function panel() {
       if (el.type === "range") panel();
     };
   });
+}
+async function trimPauses() {
+  const c = current(),
+    media = src(c);
+  if (media.length > 1200) return toast("Choose a video under 20 minutes");
+  modal("Remove pauses", '<p id="decoding">Reading the selected clip…</p>');
+  const marker = $("decoding");
+  const active = () => marker.isConnected && box.open && current() === c;
+  try {
+    const decoder = new OfflineAudioContext(1, 1, 16000);
+    const audio = await decoder.decodeAudioData(await media.file.arrayBuffer());
+    if (!active()) return;
+    marker.innerHTML =
+      '<label>Silence threshold (dB)<select id="floor"><option>-30</option><option selected>-40</option><option>-50</option><option>-60</option></select></label><label>Minimum pause (seconds)<select id="gap"><option>0.35</option><option selected>0.5</option><option>0.75</option><option>1</option><option>2</option></select></label><small>Leaves 120 ms at cut edges. Titles, overlays and music stay at their original times.</small>' +
+      action("keepSpeech", "Apply cuts", "primary");
+    let cuts;
+    function preview() {
+      $("keepSpeech").disabled = true;
+      try {
+        cuts = speechCuts(c, audio, +$("floor").value, +$("gap").value);
+        const removed = duration(c) - total(cuts);
+        $("status").textContent = !cuts.length
+          ? "No sound above this threshold."
+          : removed < 0.01
+            ? "No long pauses found."
+            : "Keep " +
+              cuts.length +
+              " segments · remove " +
+              removed.toFixed(2) +
+              " s";
+        $("keepSpeech").disabled = !cuts.length || removed < 0.01;
+      } catch (e) {
+        $("status").textContent = e.message;
+      }
+    }
+    $("floor").onchange = $("gap").onchange = preview;
+    on("keepSpeech", () => {
+      if (!active() || !cuts?.length) return;
+      box.close();
+      change(() => {
+        state.clips.splice(index, 1, ...cuts);
+        t = at(index);
+      });
+    });
+    preview();
+  } catch {
+    if (active())
+      marker.textContent =
+        "No readable audio. Try a video with a supported audio track.";
+  }
 }
 async function analyze() {
   if (!state.clips.some((c) => src(c).type === "video"))

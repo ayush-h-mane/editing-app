@@ -1,0 +1,24 @@
+#!/bin/bash
+# Run on the paired Mac. Signing credentials stay inside Xcode.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $(uname) == Darwin ]] || { echo "Requires macOS with Xcode and a paired iPhone."; exit 1; }
+: "${APPLE_TEAM_ID:?Set the team ID from Xcode}" "${IPHONE_UDID:?Set the paired iPhone identifier from Xcode Devices}"
+[[ $APPLE_TEAM_ID =~ ^[A-Z0-9]{10}$ && $IPHONE_UDID =~ ^[a-fA-F0-9-]{20,40}$ ]] || exit 2
+bundle=${IOS_BUNDLE_ID:-studio.spliceleaf.editor.$APPLE_TEAM_ID}
+[[ $bundle =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || exit 2
+xcrun devicectl device info details --device "$IPHONE_UDID" >/dev/null
+unset PAGES_BASE
+npm ci --ignore-scripts --no-audit
+npm test
+npm run ios
+derived="$HOME/Library/Developer/Xcode/DerivedData/Spliceleaf-$bundle"
+xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
+  -destination "platform=iOS,id=$IPHONE_UDID" -derivedDataPath "$derived" \
+  -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+  DEVELOPMENT_TEAM="$APPLE_TEAM_ID" SPLICELEAF_APP_ID="$bundle" build
+app="$derived/Build/Products/Debug-iphoneos/App.app"
+test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$bundle"
+codesign --verify --deep --strict "$app"
+xcrun devicectl device install app --device "$IPHONE_UDID" "$app"
+xcrun devicectl device process launch --device "$IPHONE_UDID" "$bundle"
