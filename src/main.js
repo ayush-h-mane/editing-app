@@ -1714,16 +1714,15 @@ on("save", async () => {
   }
 });
 on("load", async () => {
+  modal(
+    "Projects",
+    action("archive", "Export editable project") +
+      '<label>Open a .leaf project<input id="restoreProject" type="file"></label><small>Project files include original media and are unencrypted. Open only trusted files.</small><h3>Local drafts</h3>' +
+      '<div id="draftList" aria-live="polite">Loading drafts…</div>',
+  );
+  const list = $("draftList");
+  const open = () => box.open && list.isConnected;
   try {
-    const keys = await store("getAllKeys");
-    modal(
-      "Projects",
-      action("archive", "Export editable project") +
-        '<label>Open a .leaf project<input id="restoreProject" type="file"></label><small>Project files include original media and are unencrypted. Open only trusted files.</small><h3>Local drafts</h3>' +
-        (keys.length
-          ? keys.map((k, i) => action("draft" + i, esc(k))).join("")
-          : "<p>Save a project to open it here.</p>"),
-    );
     on("archive", async () => {
       try {
         const archive = pack(projectData());
@@ -1732,7 +1731,7 @@ on("load", async () => {
           (state.name.replace(/[^a-z0-9_-]/gi, "_") || "project") + ".leaf",
         );
       } catch (e) {
-        $("status").textContent = e.message;
+        if (open()) $("status").textContent = e.message;
       }
     });
     $("restoreProject").onchange = async (e) => {
@@ -1741,6 +1740,7 @@ on("load", async () => {
       if (!file) return;
       const added = [];
       picker.disabled = true;
+      list.inert = true;
       const buttons = [...box.querySelectorAll("button:not(#close)")];
       buttons.forEach((button) => (button.disabled = true));
       const status = $("status");
@@ -1776,16 +1776,26 @@ on("load", async () => {
         }
         status.textContent = err.message;
         picker.disabled = false;
+        list.inert = false;
         buttons.forEach((button) => (button.disabled = false));
         picker.value = "";
       }
     };
+    const keys = await store("getAllKeys");
+    if (!open()) return;
+    list.innerHTML = keys.length
+      ? keys.map((k, i) => action("draft" + i, esc(k))).join("")
+      : "<p>Save a project to open it here.</p>";
     keys.forEach((k, i) =>
       on("draft" + i, async () => {
         try {
+          list.inert = true;
+          $("restoreProject").disabled = true;
           const draft = await store("get", k);
+          if (!open()) return;
           for (let [id, file] of draft.files)
             if (!sources.has(id)) await source(file, id);
+          if (!open()) return;
           box.close();
           change(() => {
             state = draft.state;
@@ -1794,12 +1804,15 @@ on("load", async () => {
           });
           dirty = false;
         } catch (e) {
+          if (!open()) return;
+          list.inert = false;
+          $("restoreProject").disabled = false;
           $("status").textContent = e.message;
         }
       }),
     );
   } catch (e) {
-    toast(e.message);
+    if (open()) list.textContent = "Local drafts unavailable · " + e.message;
   }
 });
 window.onbeforeunload = (e) => {
