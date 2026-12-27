@@ -75,9 +75,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 trim.value = '0.1';
                 trim.dispatchEvent(new Event('change'));
                 if (trim.value !== '0.1') return;
+                get('rhythm').value = 'Accelerate';
+                get('fitCut').value = '4';
+                get('fitCut').dispatchEvent(new Event('input'));
                 get('autoMoves').value = 'Alternate zoom';
                 get('apply').click();
-                if (document.querySelectorAll('.clip').length < 2) return;
+                if (!get('length').textContent.includes('00:04:00') || document.querySelectorAll('.clip').length < 2) return;
                 get('Keyframes').click();
                 if (document.querySelectorAll('[data-point]').length !== 2) return;
                 document.querySelectorAll('[data-point]')[1].click();

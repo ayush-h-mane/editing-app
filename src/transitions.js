@@ -27,6 +27,77 @@ export function blend(g, previous, name, p) {
     return;
   }
   switch (name) {
+    case "Luma fade": {
+      const next = g.getImageData(0, 0, w, h);
+      full();
+      const old = g.getImageData(0, 0, w, h),
+        d = old.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const y = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+        const u = clamp((p * 1.28 + y - 1) / 0.28, 0, 1);
+        const mix = u * u * (3 - 2 * u);
+        for (let k = i; k < i + 4; k++) d[k] += (next.data[k] - d[k]) * mix;
+      }
+      g.putImageData(old, 0, 0);
+      break;
+    }
+    case "Defocus": {
+      g.globalAlpha = 1 - p;
+      full();
+      const distance = Math.min(w, h) * 0.035 * Math.sin(Math.PI * p);
+      g.globalAlpha = 0.46;
+      for (const [dx, dy] of [
+        [1, 0],
+        [0, 1],
+        [0.55, 0.55],
+        [0.55, -0.55],
+        [0.3, 0],
+        [0, 0.3],
+      ]) {
+        g.drawImage(g.canvas, dx * distance, dy * distance);
+        g.drawImage(g.canvas, -dx * distance, -dy * distance);
+      }
+      break;
+    }
+    case "Film roll": {
+      const y = Math.round(h * p);
+      g.drawImage(g.canvas, 0, h - y);
+      g.drawImage(previous, 0, -y, w, h);
+      const size = h * 0.035 * Math.sin(Math.PI * p);
+      g.fillStyle = "#120e10";
+      g.fillRect(0, h - y - size / 2, w, size);
+      break;
+    }
+    case "Chevron sweep": {
+      const x = w * (1.32 * p - 0.32);
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x + 0.32 * w, h / 2);
+      g.lineTo(x, h);
+      g.lineTo(w * 1.4, h);
+      g.lineTo(w * 1.4, 0);
+      g.closePath();
+      g.clip();
+      full();
+      break;
+    }
+    case "Iris spin": {
+      const radius = p * Math.hypot(w, h) * 0.75;
+      g.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI * (i / 3 + p * 0.5);
+        g.lineTo(w / 2 + radius * Math.cos(a), h / 2 + radius * Math.sin(a));
+      }
+      g.closePath();
+      reveal();
+      break;
+    }
+    case "Stretch pull": {
+      const x = Math.round(w * (1 - p));
+      if (x < w) g.drawImage(g.canvas, x, 0, w - x, h);
+      if (x > 0) g.drawImage(previous, 0, 0, x, h);
+      break;
+    }
     case "Wave wipe": {
       g.beginPath();
       g.moveTo(0, 0);

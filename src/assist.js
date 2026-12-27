@@ -1,3 +1,4 @@
+import { signature, samplesFor } from "./rhythm.js";
 import { plan, pacing, rankFrame, highlightBins } from "./core.js";
 import { vista } from "./demo.js";
 import { waitFor, difference } from "./scenes.js";
@@ -124,6 +125,7 @@ export async function analyze(
           order: count,
           face,
           boundary,
+          signature: signature(data, 240, 136),
           stats: {
             motion: m,
             light: light / 8160,
@@ -149,6 +151,15 @@ export async function analyze(
   for (const shot of shots) shot.score = frames[shot.order - 1].score;
   return {
     shots,
+    samples: new Map(
+      shots.map((s) => [
+        s.order,
+        samplesFor(
+          s,
+          frames.filter((f) => f.c === frames[s.order - 1].c),
+        ),
+      ]),
+    ),
     stats: new Map(shots.map((s) => [s.order, frames[s.order - 1].stats])),
     focus: new Map(
       shots.map((s) => [s.order, facesByClip.get(frames[s.order - 1].c)]),

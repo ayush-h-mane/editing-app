@@ -33,6 +33,10 @@ const palettes = {
   "Dusty lilac": [0x30283e, 0xffefe4, 0.66, 0.92, 0xa68196],
   "Silver bleach": [0x071218, 0xf5ffff, 0.32, 1.74, 0x747773],
   "Red velvet": [0x230813, 0xffeeb9, 1.42, 1.25, 0xc24a38],
+  "Cafe noir": [0x171315, 0xffe5be, 0.62, 1.34, 0x795044],
+  "Arctic dusk": [0x0b173a, 0xfffafa, 0.9, 1.19, 0x569aba],
+  "Mint film": [0x113327, 0xfff8cd, 0.78, 1.04, 0x8cab85],
+  "Neon violet": [0x14032f, 0xffe9fa, 1.58, 1.45, 0x94369e],
   Twilight: [0x070f34, 0xffced6, 1.13, 1.24, 0x94468a],
 };
 export const filters = ["None", ...Object.keys(palettes)];
@@ -76,6 +80,10 @@ export const effects = [
   "Speed streak",
   "Glass flutes",
   "Print dots",
+  "Halation",
+  "Star filter",
+  "Venetian glass",
+  "Color fringe",
 ];
 export const motions = [
   "None",
@@ -108,6 +116,10 @@ export const motions = [
   "Diagonal drift",
   "Sway roll",
   "Double pulse",
+  "Arc follow",
+  "Dolly bounce",
+  "Roll drift",
+  "Crash pull",
 ];
 export const entrances = [
   "None",
@@ -139,6 +151,10 @@ export const entrances = [
   "Fan open",
   "Slingshot",
   "Center slit",
+  "Card toss",
+  "Corner iris",
+  "Spring slide",
+  "Window blinds",
 ];
 export function tone(g, name, amount) {
   if (!Object.hasOwn(palettes, name) || !amount) return;
@@ -210,6 +226,31 @@ export function animate(g, c, t, duration) {
       break;
     case "Spiral":
       transform(1 + a * 0.7 * p, 0, 0, a * 0.38 * p);
+      break;
+    case "Arc follow":
+      transform(
+        1 + 0.38 * a,
+        0.16 * a * Math.cos(Math.PI * p),
+        0.13 * a * Math.sin(Math.PI * p),
+      );
+      break;
+    case "Dolly bounce":
+      transform(
+        1 + a * (0.2 * p + 0.14 * Math.abs(Math.sin(r * 0.5))),
+        0,
+        a * 0.04 * Math.sin(r * 0.5),
+      );
+      break;
+    case "Roll drift":
+      transform(
+        1 + 0.5 * a,
+        0.065 * a * Math.sin(r * 0.35),
+        0,
+        0.14 * a * (2 * p - 1),
+      );
+      break;
+    case "Crash pull":
+      transform(1 + 0.8 * a * Math.exp(-6 * p));
       break;
     case "Impact zoom":
       transform(1 + a * 0.48 * Math.exp(-140 * (p - 0.42) ** 2));
@@ -379,6 +420,26 @@ export function animate(g, c, t, duration) {
       case "Slingshot":
         g.translate(w * dir * u * u * (2.4 * u - 1.4), 0);
         transform(1 + 0.15 * Math.sin(u * Math.PI));
+        break;
+      case "Card toss":
+        g.translate(w * 0.65 * dir * u, h * (u * u * 1.6 - 0.45 * u));
+        transform(1 - 0.45 * u, 0, 0, dir * u * 1.4);
+        g.globalAlpha *= 1 - u * u;
+        break;
+      case "Corner iris":
+        g.beginPath();
+        g.arc(dir === 1 ? 0 : w, 0, Math.hypot(w, h) * (1 - u), 0, 2 * Math.PI);
+        g.clip();
+        break;
+      case "Spring slide":
+        g.translate(w * dir * u * u * Math.cos(10 * (1 - u)), 0);
+        g.globalAlpha *= 1 - u ** 4;
+        break;
+      case "Window blinds":
+        g.beginPath();
+        for (let i = 0; i < 10; i++)
+          g.rect((w * (i + u / 2)) / 10, 0, (w * (1 - u)) / 10, h);
+        g.clip();
         break;
       case "Center slit":
         g.beginPath();
@@ -686,6 +747,60 @@ export function fx(g, name, a, t) {
         buffer.height = bh;
       }
       buffer.getContext("2d").drawImage(g.canvas, 0, 0, bw, bh);
+      if (name === "Halation" || name === "Star filter") {
+        const ctx = buffer.getContext("2d"),
+          hi = ctx.getImageData(0, 0, w, h),
+          d = hi.data;
+        const warm = name === "Halation";
+        for (let i = 0; i < d.length; i += 4) {
+          const bright = Math.max(
+            0,
+            (d[i] * 0.3 + d[i + 1] * 0.6 + d[i + 2] * 0.1 - 155) / 100,
+          );
+          d[i] *= bright;
+          d[i + 1] *= bright * (warm ? 0.26 : 1);
+          d[i + 2] *= bright * (warm ? 0.09 : 1);
+        }
+        ctx.putImageData(hi, 0, 0);
+        g.globalCompositeOperation = "screen";
+        for (let i = 0; i < 16; i++) {
+          const angle = warm
+            ? i * 2.4
+            : (i * Math.PI) / 2 + 0.36 + 0.12 * Math.sin(t * 0.4);
+          const dist =
+            Math.min(w, h) *
+            (warm ? 0.006 * (1 + (i % 3)) : 0.012 * (1 + Math.floor(i / 4)));
+          g.globalAlpha = a * (warm ? 0.13 : 0.22 * (1 - i / 18));
+          g.drawImage(buffer, dist * Math.cos(angle), dist * Math.sin(angle));
+        }
+      }
+      if (name === "Venetian glass") {
+        for (let i = 0; i < 16; i++) {
+          const y = (h * i) / 16,
+            height = h / 16;
+
+          g.save();
+          g.translate(0, 2 * y + height);
+          g.scale(1, -1);
+          g.drawImage(buffer, 0, y, w, height, 0, y, w, height);
+          g.restore();
+        }
+      }
+      if (name === "Color fringe") {
+        const img = g.getImageData(0, 0, w, h),
+          pixels = img.data;
+        const step = Math.max(1, Math.round(w * 0.009));
+        for (let y = 0; y < h; y++) {
+          const row = y * w * 4;
+          for (let x = 0; x < w - step; x++) {
+            const i = row + 4 * x,
+              j = row + 4 * (w - 1 - x) + 2;
+            pixels[i] += a * (pixels[i + 4 * step] - pixels[i]);
+            pixels[j] += a * (pixels[j - 4 * step] - pixels[j]);
+          }
+        }
+        g.putImageData(img, 0, 0);
+      }
       if (name === "Lens ripple") {
         for (let i = 0; i < 96; i++) {
           const y = Math.round((i * h) / 96),

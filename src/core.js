@@ -32,6 +32,12 @@ export const transitions = [
   "Curtain lift",
   "Soft sweep",
   "Split zoom",
+  "Luma fade",
+  "Defocus",
+  "Film roll",
+  "Chevron sweep",
+  "Iris spin",
+  "Stretch pull",
 ];
 export function transitionTime(c) {
   return c && transitions.includes(c.transition) && c.transition !== "None"

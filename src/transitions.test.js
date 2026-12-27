@@ -12,7 +12,7 @@ import {
 } from "./core.js";
 import { ease, transitionTime, transitions } from "./transitions.js";
 test("transition lengths respect trim and speed, easing is bounded", () => {
-  assert.equal(transitions.length, 31);
+  assert.equal(transitions.length, 37);
   const c = {
     start: 3,
     end: 4,

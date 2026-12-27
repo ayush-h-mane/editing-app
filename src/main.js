@@ -1,3 +1,4 @@
+import { repeats, fitTime, rhythm } from "./rhythm.js";
 import { sequenceBy, joinStyle, trimHighlight } from "./flow.js";
 import { Captions } from "lucide";
 import {
@@ -169,10 +170,12 @@ const current = () => state.clips[index],
   src = (c) => sources.get(c?.id),
   end = () => total(state.clips),
   at = (i) => startOf(state.clips, i);
-const clock = (x) =>
-  [Math.floor(x / 60), Math.floor(x % 60), Math.floor((x * 100) % 100)]
+const clock = (x) => {
+  const ticks = Math.floor(x * 100 + 1e-6);
+  return [Math.floor(ticks / 6000), Math.floor(ticks / 100) % 60, ticks % 100]
     .map((v) => String(v).padStart(2, "0"))
     .join(":");
+};
 const on = (id, f) => ($(id).onclick = f);
 function toast(message) {
   clearTimeout(timer);
@@ -2166,6 +2169,11 @@ function panel() {
       range("start", "In (s)", 0, c.end - 0.08, 0.01) +
       range("end", "Out (s)", c.start + 0.08, src(c).length, 0.01) +
       range("speed", "Playback speed", 0.25, 4, 0.05) +
+      '<details><summary>Fit clip to duration</summary><label>Seconds before overlap<input id="clipSeconds" type="number" min=".01" step=".01" value="' +
+      duration(c).toFixed(3) +
+      '"></label>' +
+      action("fitSeconds", "Adjust speed") +
+      "</details>" +
       range("volume", "Volume", 0, 2, 0.01) +
       range("fade", "Fade in / out (s)", 0, 3, 0.05) +
       '<div class="grid">' +
@@ -2309,6 +2317,17 @@ function panel() {
   bind("goKeys", () => openTab("Keyframes"));
   bind("fit", () => change(() => (c.fill = !c.fill)));
   bind("flip", () => change(() => (c.mirror = !c.mirror)));
+  bind("fitSeconds", () => {
+    try {
+      const [next] = fitTime([c], $("clipSeconds").valueAsNumber);
+      change(() => {
+        state.clips[index] = next;
+        t = at(index);
+      });
+    } catch (error) {
+      toast(error.message);
+    }
+  });
   bind("reset", () =>
     change(() => (state.clips[index] = clip(c.id, src(c).length))),
   );
@@ -2662,6 +2681,7 @@ async function analyze() {
     if (abort.signal.aborted) return;
     const { shots, thumbs, faces, ai, count, fast } = result;
     if (!shots.length) throw Error("No usable shots");
+    const duplicates = repeats(shots, result.samples);
     modal(
       "Suggested cut",
       "<p>" +
@@ -2677,6 +2697,13 @@ async function analyze() {
             : "Open wide, move into details and finish with a steady shot.") +
         "</p>" +
         '<label>Shot order<select id="flowOrder"><option>Current order</option><option>Build energy</option><option>Match colors</option></select></label><small>Build energy puts calmer shots first. Match colors groups similar tones.</small>' +
+        '<label>Playback rhythm<select id="rhythm"><option>Original</option><option>Accelerate</option><option>Slow finish</option><option>Alternate</option></select></label>' +
+        '<label>Fit cut to seconds<input id="fitCut" type="number" placeholder="Optional" min=".01" step=".01"></label><small id="fitNote">Adjusts clip speeds including source audio. Leave empty for beat matching.</small>' +
+        (duplicates.size
+          ? '<label class="switch"><input type="checkbox" id="skipRepeats">Skip similar shots (' +
+            duplicates.size +
+            ")</label><small>Compares three samples per original shot and keeps the highest score. You can recheck any shot.</small>"
+          : "") +
         '<label>Camera moves<select id="autoMoves"><option>Off</option><option>Alternate zoom</option><option>Punch in</option>' +
         (faces ? "<option>Follow faces</option>" : "") +
         "</select></label><small>Creates editable keys on clips without an existing keyframe path.</small>" +
@@ -2720,19 +2747,29 @@ async function analyze() {
     let sequence = shots.map((_, i) => i);
     const chosen = () => {
       const cut = arrange(
-        sequenceBy(
-          sequence.filter((i) => picks[i].checked).map((i) => trimmed[i]),
-          result.stats,
-          $("flowOrder").value,
-          $("hook").checked,
+        rhythm(
+          sequenceBy(
+            sequence.filter((i) => picks[i].checked).map((i) => trimmed[i]),
+            result.stats,
+            $("flowOrder").value,
+            $("hook").checked,
+          ),
+          $("rhythm").value,
         ),
-        $("beatMatch")?.checked ? state.music : null,
+        $("beatMatch")?.checked && !$("fitCut").value ? state.music : null,
         $("autoTransition").value === "Adaptive"
           ? (a, b) =>
               joinStyle(result.stats.get(a.order), result.stats.get(b.order))
           : $("autoTransition").value,
         false,
       );
+      if ($("fitCut").value || $("fitCut").validity.badInput) {
+        try {
+          cut.list = fitTime(cut.list, $("fitCut").valueAsNumber);
+        } catch (err) {
+          cut.error = err.message;
+        }
+      }
       cut.list = cut.list.map((c, i) =>
         directShot(c, $("autoMoves").value, result.focus.get(c.order), i),
       );
@@ -2784,14 +2821,23 @@ async function analyze() {
     box.oncancel = restoreOriginal;
     function update() {
       restoreOriginal();
-      const { list, snapped } = chosen();
-      button.disabled = !list.length;
-      $("apply").disabled = !list.length;
+      const { list, snapped, error } = chosen();
+      if ($("beatMatch")) $("beatMatch").disabled = !!$("fitCut").value;
+      $("fitNote").textContent =
+        error ||
+        ($("fitCut").value
+          ? "Fitting includes overlaps. Clear duration to use beat matching."
+          : "Speed changes affect source audio. Fit uses 0.25x to 4x playback.");
+      $("fitNote").style.color = error ? "#ffa38c" : "";
+      button.disabled = !!error || !list.length;
+      $("apply").disabled = !!error || !list.length;
       $("apply").textContent = "Apply " + total(list).toFixed(1) + " s cut";
       $("status").textContent =
         list.length +
         " shots" +
-        ($("beatMatch")?.checked ? " · " + snapped + " beat matches" : "");
+        ($("beatMatch")?.checked && !$("fitCut").value
+          ? " · " + snapped + " beat matches"
+          : "");
       for (const pick of picks) {
         const orig = trimmed[+pick.dataset.pick],
           n = list.findIndex((c) => c.order === orig.order);
@@ -2872,12 +2918,28 @@ async function analyze() {
           " – " +
           (list[n] || orig).end.toFixed(2) +
           " s" +
+          (n >= 0 ? " · " + list[n].speed.toFixed(2) + "x" : "") +
+          (duplicates.has(orig.order) ? " · Similar" : "") +
           (n > 0 && list[n].transition !== "None"
             ? " · " + list[n].transition
             : "");
       }
     }
+    $("fitCut").oninput = update;
+    if ($("skipRepeats")) {
+      let previous = [];
+      $("skipRepeats").onchange = () => {
+        const skip = $("skipRepeats").checked;
+        if (skip) previous = picks.map((p) => p.checked);
+        picks.forEach((p, i) => {
+          if (duplicates.has(shots[i].order))
+            p.checked = skip ? false : previous[i];
+        });
+        update();
+      };
+    }
     for (const el of [
+      $("rhythm"),
       $("flowOrder"),
       ...picks,
       $("hook"),
