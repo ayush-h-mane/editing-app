@@ -1,5 +1,13 @@
 # Spliceleaf
 
+## Edit by transcript
+
+Open **Captions** to transcribe English speech, import SRT or WebVTT, or add a line at the playhead. Click a line to seek. Edit its text and timing, then press **Save line**. Split at the cursor, merge with the next line or shift all captions. Generating again replaces automatic captions, including corrections to them.
+
+Check the lines to keep, or search and use **Suggest lines**. This local word-frequency heuristic favors distinctive words and skips repeated phrases. It uses a speech duration budget before padding. **Review transcript cut** shows the new length and order. Applying keeps matching video and selected subtitles, replaces transitions with hard cuts and leaves ordinary titles, overlays and background audio at their original times. Undo restores the timeline. Background audio captions cannot drive a video cut.
+
+**Highlight** estimates word timing from word lengths. SRT and WebVTT exports in Captions contain only caption text and timing. Export the video to include animated styling.
+
 ## Highlights and clip styles
 
 **AI Cut → Find highlights** works on the demo or imported visuals. Auto targets 55% of the timeline up to 30 seconds. Choose a target and pace or keep Auto. Deselect unwanted thumbnails before applying. The base sequence changes while titles, overlays and music keep their timing. Motion, lighting and detail scoring work without the face model. **Find scene cuts** instead splits a selected video at visible changes without removing footage. Review both sides of each cut, adjust sensitivity and minimum shot length, then apply. Very short shots may be missed on long videos.

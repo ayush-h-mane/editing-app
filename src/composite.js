@@ -109,18 +109,28 @@ function timestamp(s) {
     String(ms % 1000).padStart(3, "0")
   );
 }
-export function subtitles(titles) {
-  return [...titles]
-    .filter((l) => l.body.trim())
-    .sort((a, b) => a.start - b.start)
-    .map((l, i) =>
-      [
-        i + 1,
-        timestamp(l.start) + " --> " + timestamp(l.end),
-        l.body.trim(),
-      ].join("\r\n"),
-    )
-    .join("\r\n\r\n");
+export function subtitles(titles, web = false) {
+  const stamp = (s) => (web ? timestamp(s).replace(",", ".") : timestamp(s));
+  return (
+    (web ? "WEBVTT\r\n\r\n" : "") +
+    [...titles]
+      .filter((l) => l.body.trim())
+      .sort((a, b) => a.start - b.start)
+      .map((l, i) =>
+        [
+          i + 1,
+          stamp(l.start) + " --> " + stamp(l.end),
+          web
+            ? l.body
+                .trim()
+                .replaceAll("&", "&amp;")
+                .replaceAll("<", "&lt;")
+                .replaceAll(">", "&gt;")
+            : l.body.trim(),
+        ].join("\r\n"),
+      )
+      .join("\r\n\r\n")
+  );
 }
 export function parseCaptions(text) {
   const seconds = (s) =>
@@ -143,6 +153,9 @@ export function parseCaptions(text) {
           .slice(i + 1)
           .join("\n")
           .replace(/<[^>]*>/g, "")
+          .replaceAll("&lt;", "<")
+          .replaceAll("&gt;", ">")
+          .replaceAll("&amp;", "&")
           .trim();
       return Number.isFinite(end) && end > start && start >= 0 && body
         ? [
@@ -150,6 +163,7 @@ export function parseCaptions(text) {
               start,
               end,
               body,
+              caption: true,
               x: 50,
               y: 85,
               size: 40,

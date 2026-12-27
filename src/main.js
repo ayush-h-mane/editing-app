@@ -1,3 +1,14 @@
+import { Captions } from "lucide";
+import {
+  suggestLines,
+  ordered,
+  isCaption,
+  splitLine,
+  combine,
+  shiftLines,
+  spokenEdit,
+  paintWords,
+} from "./transcript.js";
 import { Diamond } from "lucide";
 import {
   camera,
@@ -106,6 +117,7 @@ const tabs = {
   Media: Film,
   Clip: SlidersHorizontal,
   "AI Cut": Sparkles,
+  Captions,
   Effects: WandSparkles,
   Filters: Blend,
   Animate: Orbit,
@@ -475,7 +487,7 @@ function draw(baseOnly = false) {
   }
   processFrame(g, state.nodes, state.output);
   for (const l of state.texts)
-    if (t >= l.start && t <= l.end) {
+    if (t >= l.start && t < l.end) {
       g.save();
       const size = (l.size * Math.min(w, h)) / 720;
       g.font = l.weight + " " + size + "px Arial";
@@ -501,6 +513,11 @@ function draw(baseOnly = false) {
               .slice(0, Math.ceil((t - l.start) * 22))
               .join("")
           : l.body;
+      if (l.style === "Highlight") {
+        paintWords(g, l, t, w, h, size);
+        g.restore();
+        continue;
+      }
       let lines = body.split("\n");
       if (l.style === "Box") {
         g.save();
@@ -1237,6 +1254,314 @@ function layerPanel() {
     el.onchange = panel;
   });
 }
+const chosenCues = new WeakSet();
+function transcriptPanel() {
+  const cues = ordered(state.texts);
+  const currentIndex = Math.max(0, cues.indexOf(state.texts[textIndex]));
+  const cue = cues[currentIndex];
+  const tools =
+    '<label>Speech source<select id="speechSource"><option>Video</option><option>Audio</option></select></label>' +
+    action("autoCaption", "Auto captions · English", "primary") +
+    '<label class="file">Import SRT / VTT<input type="file" id="captions" hidden accept=".srt,.vtt"></label>';
+  if (!cue) {
+    html(
+      "panel",
+      "<p>Generate or import captions. Select lines to keep the matching parts of your video.</p>" +
+        tools +
+        action("manualCue", "Add caption here"),
+    );
+    captionTools();
+    on("manualCue", newCue);
+    return;
+  }
+  const styles = [
+    "Box",
+    "Highlight",
+    "Plain",
+    "Pop",
+    "Fade",
+    "Slide",
+    "Typewriter",
+  ];
+  html(
+    "panel",
+    '<div class="cueSearch"><input id="findCue" type="search" placeholder="Search captions" aria-label="Search captions"><button id="selectVisible">Select all</button></div>' +
+      '<div id="cueRows"></div><div class="spread"><small id="selectionCount"></small><button id="clearChecks" class="plain">Clear</button></div>' +
+      '<div class="grid"><select id="lineBudget" aria-label="Maximum speech duration"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>' +
+      action("suggestLines", "Suggest lines") +
+      "</div><small>Suggest lines favors distinctive words in search results and skips repeats. Suggestions replace checked lines.</small>" +
+      action("makeCut", "Review transcript cut", "primary") +
+      "<h3>Line " +
+      (currentIndex + 1) +
+      " of " +
+      cues.length +
+      '</h3><textarea id="cueBody" aria-label="Caption text" rows="3">' +
+      esc(cue.body) +
+      "</textarea>" +
+      '<div class="grid"><label>In (seconds)<input id="cueIn" type="number" min="0" step="0.01" value="' +
+      +cue.start.toFixed(4) +
+      '"></label><label>Out (seconds)<input id="cueOut" type="number" step="0.01" min="0" value="' +
+      +cue.end.toFixed(4) +
+      '"></label></div>' +
+      '<div class="grid">' +
+      action("saveCue", "Save line") +
+      action("manualCue", "Add here") +
+      '</div><div class="grid">' +
+      action("splitCue", "Split at cursor") +
+      action("mergeCue", "Merge next") +
+      "</div>" +
+      "<small>Split uses the playhead inside this line, or estimates time from the cursor position.</small>" +
+      action("deleteCue", "Delete line") +
+      '<h3>All captions</h3><label>Style<select id="cueStyle">' +
+      styles
+        .map(
+          (k) =>
+            "<option " +
+            (cue.style === k ? "selected" : "") +
+            ">" +
+            k +
+            "</option>",
+        )
+        .join("") +
+      "</select></label>" +
+      '<label>Highlight color<input type="color" id="cueAccent" value="' +
+      esc(cue.accent || "#bcfc5a") +
+      '"></label>' +
+      action("styleCues", "Apply style to captions") +
+      "<small>Word highlights use estimated timing within each line.</small>" +
+      '<label>Shift timing by seconds<input type="number" step="0.1" id="delayCues" value="0"></label>' +
+      action("shiftCues", "Shift all captions") +
+      '<div class="grid">' +
+      action("cueSrt", "Save SRT") +
+      action("cueVtt", "Save VTT") +
+      "</div><details><summary>Import or transcribe</summary>" +
+      tools +
+      "</details>",
+  );
+  captionTools();
+  on("manualCue", newCue);
+  const count = () => {
+    const n = cues.filter((x) => chosenCues.has(x)).length;
+    $("selectionCount").textContent = n + " of " + cues.length + " selected";
+    $("makeCut").disabled = !n;
+  };
+  const filtered = () =>
+    cues.filter((x) =>
+      x.body
+        .toLocaleLowerCase()
+        .includes($("findCue").value.trim().toLocaleLowerCase()),
+    );
+  function rows() {
+    const visible = filtered();
+    $("selectVisible").textContent = $("findCue").value
+      ? "Select results"
+      : "Select all";
+    $("cueRows").replaceChildren();
+    for (const item of visible) {
+      const row = document.createElement("div"),
+        check = document.createElement("input"),
+        jump = document.createElement("button");
+      row.className = "cueRow" + (item === cue ? " active" : "");
+      check.type = "checkbox";
+      check.setAttribute("aria-label", "Keep " + item.body);
+      check.checked = chosenCues.has(item);
+      check.onchange = () => {
+        if (check.checked) chosenCues.add(item);
+        else chosenCues.delete(item);
+        count();
+      };
+      jump.innerHTML =
+        "<small>" + clock(item.start) + "</small>" + esc(item.body);
+      jump.onclick = () => {
+        const search = $("findCue").value;
+        textIndex = state.texts.indexOf(item);
+        seek(item.start);
+        transcriptPanel();
+        $("findCue").value = search;
+        $("findCue").oninput();
+      };
+      row.append(check, jump);
+      $("cueRows").append(row);
+    }
+    const selected = $("cueRows").querySelector(".active");
+    if (selected) $("cueRows").scrollTop = selected.offsetTop;
+    if (!visible.length) $("cueRows").textContent = "No matching lines";
+    count();
+  }
+  rows();
+  $("findCue").oninput = rows;
+  on("suggestLines", () => {
+    const picks = suggestLines(
+      filtered().filter((c) => c.start < end()),
+      +$("lineBudget").value,
+    );
+    if (!picks.length)
+      return toast(
+        "No matching video captions fit. Try a longer duration or clear search.",
+      );
+    for (const x of cues) chosenCues.delete(x);
+    for (const x of picks) chosenCues.add(x);
+    rows();
+  });
+  on("selectVisible", () => {
+    for (const x of filtered()) chosenCues.add(x);
+    rows();
+  });
+  on("clearChecks", () => {
+    for (const x of cues) chosenCues.delete(x);
+    rows();
+  });
+  on("makeCut", () => reviewTranscript(cues.filter((c) => chosenCues.has(c))));
+  function read() {
+    const body = $("cueBody").value.trim(),
+      start = $("cueIn").valueAsNumber,
+      end = $("cueOut").valueAsNumber;
+    if (
+      !body ||
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      start < 0 ||
+      end - start < 0.01
+    )
+      throw Error("Enter text and a valid time range.");
+    return { ...cue, start, end, body };
+  }
+  function replace(n, fn) {
+    try {
+      const old = cues.slice(currentIndex, currentIndex + n),
+        items = fn();
+      change(() => {
+        state.texts = state.texts.filter((x) => !old.includes(x));
+        if (old.some((x) => chosenCues.has(x)))
+          for (const x of items) chosenCues.add(x);
+        state.texts.push(...items);
+        textIndex = Math.max(
+          0,
+          state.texts.indexOf(
+            items[0] || cues[currentIndex + 1] || cues[currentIndex - 1],
+          ),
+        );
+        t = items[0]?.start ?? t;
+      });
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+  on("saveCue", () => replace(1, () => [read()]));
+  on("splitCue", () =>
+    replace(1, () =>
+      splitLine(
+        read(),
+        $("cueBody").selectionStart -
+          ($("cueBody").value.length - $("cueBody").value.trimStart().length),
+        t,
+      ),
+    ),
+  );
+  on("mergeCue", () =>
+    replace(2, () => [combine(read(), cues[currentIndex + 1])]),
+  );
+  $("mergeCue").disabled = currentIndex === cues.length - 1;
+  on("deleteCue", () => replace(1, () => []));
+  on("styleCues", () =>
+    change(() => {
+      for (const c of cues) {
+        c.style = $("cueStyle").value;
+        c.accent = $("cueAccent").value;
+      }
+      t = cue.start;
+    }),
+  );
+  on("shiftCues", () => {
+    try {
+      const shifted = shiftLines(cues, $("delayCues").valueAsNumber);
+      change(() => {
+        cues.forEach((c, i) => Object.assign(c, shifted[i]));
+        t = cue.start;
+      });
+    } catch (e) {
+      toast(e.message);
+    }
+  });
+  for (const web of [true, false])
+    on(web ? "cueVtt" : "cueSrt", () =>
+      deliver(
+        new Blob([subtitles(cues, web)], {
+          type: web ? "text/vtt" : "application/x-subrip",
+        }),
+        web ? "captions.vtt" : "captions.srt",
+      ).catch((e) => toast(e.message)),
+    );
+}
+function newCue() {
+  if (!end()) return toast("Add a clip first");
+  change(() => {
+    if (t >= end() - 0.05) t = 0;
+    textIndex =
+      state.texts.push({
+        caption: true,
+        start: t,
+        end: Math.min(end(), t + 2),
+        body: "New caption",
+        x: 50,
+        y: 85,
+        style: "Box",
+        size: 40,
+        weight: 700,
+        color: "#ffffff",
+      }) - 1;
+    tab = "Captions";
+  });
+}
+function reviewTranscript(chosen) {
+  modal(
+    "Review transcript cut",
+    '<label>Keep space around lines<select id="padding"><option value="0">Exact timing</option><option value=".1">0.1 seconds</option><option value=".25">0.25 seconds</option></select></label><div id="cutSummary"></div><small>Selected captions move with the picture. Cuts replace transitions. Other titles, overlays and background audio keep their original timing. Undo restores the project.</small>' +
+      action("commitCut", "Keep selected lines", "primary"),
+  );
+  const review = () => {
+    try {
+      const edit = spokenEdit(state.clips, chosen, +$("padding").value);
+      $("commitCut").disabled = false;
+      html(
+        "cutSummary",
+        "<p>" +
+          edit.groups +
+          " sections · " +
+          end().toFixed(2) +
+          " s to " +
+          total(edit.list).toFixed(2) +
+          " s</p><div class=cueReview>" +
+          edit.texts
+            .map(
+              (c) =>
+                "<p><small>" +
+                clock(c.start) +
+                "</small> " +
+                esc(c.body) +
+                "</p>",
+            )
+            .join("") +
+          "</div>",
+      );
+      on("commitCut", () => {
+        box.close();
+        change(() => {
+          state.clips = edit.list;
+          state.texts = state.texts.filter((c) => !isCaption(c));
+          textIndex = state.texts.length;
+          state.texts.push(...edit.texts);
+          index = t = 0;
+        });
+      });
+    } catch (e) {
+      $("commitCut").disabled = true;
+      $("cutSummary").textContent = e.message;
+    }
+  };
+  $("padding").onchange = review;
+  review();
+}
 function captionTools() {
   on("autoCaption", autoCaption);
   $("captions").onchange = async (e) => {
@@ -1250,13 +1575,14 @@ function captionTools() {
       t = cues[0].start;
     });
   };
-  on("srt", () => {
-    if (!state.texts.length) return toast("Add a title or subtitle first");
-    deliver(
-      new Blob([subtitles(state.texts)], { type: "application/x-subrip" }),
-      "captions.srt",
-    ).catch((e) => toast(e.message));
-  });
+  if ($("srt"))
+    on("srt", () => {
+      if (!state.texts.length) return toast("Add a title or subtitle first");
+      deliver(
+        new Blob([subtitles(state.texts)], { type: "application/x-subrip" }),
+        "captions.srt",
+      ).catch((e) => toast(e.message));
+    });
 }
 
 let second = false;
@@ -1684,6 +2010,7 @@ function panel() {
   );
   $("section").textContent = tab;
   Object.keys(tabs).forEach((k) => $(k).classList.toggle("active", k === tab));
+  if (tab === "Captions") return transcriptPanel();
   if (tab === "Keyframes") return cameraPanel(c);
   if (tab === "Transitions") return transitionPanel();
   if (tab === "Nodes") return graphPanel();
@@ -1769,6 +2096,7 @@ function panel() {
       '<label>Shot priority<select id="priority"><option>Balanced</option><option>Action</option><option>People</option><option>Details</option></select></label>' +
       '<label class="switch"><input id="sceneAware" type="checkbox" checked>Keep highlights within detected scenes</label>' +
       action("analyze", "Find highlights", "primary") +
+      action("transcript", "Cut by transcript") +
       "<small>Review shots before replacing the timeline. Analysis runs on this device.</small>" +
       "<h3>Scene detection</h3><small>Split the selected video at changes of shot. Keep the full duration.</small>" +
       action("scenes", "Find scene cuts");
@@ -1779,6 +2107,7 @@ function panel() {
       '<label>Speech source<select id="speechSource"><option>Video</option><option>Audio</option></select></label>' +
       action("autoCaption", "Auto captions · English") +
       '<label class="file">Import SRT / VTT<input type="file" id="captions" hidden accept=".srt,.vtt"></label>' +
+      action("transcript", "Edit captions and cut by transcript") +
       action("srt", "Export text as SRT") +
       (l
         ? '<label>Title style<select data-key="style">' +
@@ -2001,6 +2330,7 @@ function panel() {
   });
   bind("deleteText", () => change(() => state.texts.splice(textIndex, 1)));
   bind("clearMusic", () => change(() => (state.music = null)));
+  bind("transcript", () => openTab("Captions"));
   bind("analyze", analyze);
   bind("scenes", sceneReview);
   bind("silence", trimPauses);
@@ -3128,7 +3458,13 @@ async function autoCaption() {
       if (data.progress)
         $("status").textContent =
           "Transcribing " + data.progress + " / " + jobs.length;
-      if (data.chunks) cues.push(...cueList(data.chunks, jobs[data.i]));
+      if (data.chunks)
+        cues.push(
+          ...cueList(data.chunks, jobs[data.i]).map((c) => ({
+            ...c,
+            fromMusic: useMusic,
+          })),
+        );
       if (data.done) {
         finish();
         if (!cues.length) return toast("No speech recognized");

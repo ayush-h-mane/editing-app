@@ -841,3 +841,66 @@ nav #Transitions {
 #Keyframes {
   font-size: 10px;
 }
+
+.cueSearch,
+.cueRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cueSearch input {
+  flex: 1;
+}
+.cueSearch button,
+#clearChecks {
+  font-size: 11px;
+  padding: 8px;
+}
+#cueRows,
+.cueReview {
+  position: relative;
+  overflow: auto;
+  max-height: 26dvh;
+  margin: 12px 0;
+}
+.cueRow {
+  border-bottom: 1px solid var(--line);
+  padding: 4px;
+  border-radius: 6px;
+}
+.cueRow input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--lime);
+  flex: none;
+}
+.cueRow button {
+  display: block;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  flex: 1;
+  padding: 5px;
+  background: none;
+  font-weight: 400;
+}
+.cueRow small {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  margin-bottom: 3px;
+}
+#cueBody {
+  width: 100%;
+  resize: vertical;
+}
+#panel:has(#cueBody) .grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#panel:has(#cueBody) .grid button {
+  font-size: 12px;
+  padding-inline: 3px;
+}
+.cueReview {
+  overflow-wrap: anywhere;
+}

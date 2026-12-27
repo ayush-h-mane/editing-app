@@ -31,6 +31,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
               if (!get('guest') || !get('canvas')?.width) return 'WAIT';
               if (typeof window.Capacitor?.Plugins?.StudioAppleLogin?.authorize !== 'function') return 'FAIL Apple bridge';
               get('guest').click();
+              get('Captions').click();
+              get('manualCue').click();
+              get('cueBody').value = 'Check transcript';
+              get('saveCue').click();
+              get('selectVisible').click();
+              get('makeCut').click();
+              get('commitCut').click();
+              if (get('cueBody').value !== 'Check transcript') return 'FAIL transcript';
+              for (let i=0;i<3;i++) get('undo').click();
+              if (get('cueBody')) return 'FAIL caption undo';
+              get('back').click();
               for (const tab of ['Filters','Effects','Animate']) {
                 get(tab).click();
                 const selector = '[data-style="' + ({Filters:21,Effects:29,Animate:22})[tab] + '"]';
