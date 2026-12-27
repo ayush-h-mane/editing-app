@@ -83,7 +83,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 document.querySelectorAll('[data-point]')[1].click();
                 if (get('cam-zoom').value !== '123') return;
                 get('Transitions').click();
-                if (!document.querySelector('[data-join="1"][aria-pressed="true"]')) return;
+                if (!document.querySelector('[data-join="25"][aria-pressed="true"]')) return;
                 const oldLength = get('length').textContent;
                 document.querySelector('[data-join="0"]').click();
                 if (get('length').textContent === oldLength) return;
