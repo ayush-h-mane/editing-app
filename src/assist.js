@@ -77,12 +77,16 @@ export async function analyze(
         if (count % 8 === 0)
           await new Promise((resolve) => setTimeout(resolve, 0));
         const data = ctx.getImageData(0, 0, 240, 136).data;
+        const rgb = [0, 0, 0];
         let motion = 0,
           light = 0,
           detail = 0;
         for (let j = 4; j < data.length; j += 16) {
           const y = luma(data, j);
           light += y;
+          rgb[0] += data[j];
+          rgb[1] += data[j + 1];
+          rgb[2] += data[j + 2];
           detail += Math.abs(y - luma(data, j - 4));
           if (prev)
             motion +=
@@ -120,6 +124,12 @@ export async function analyze(
           order: count,
           face,
           boundary,
+          stats: {
+            motion: m,
+            light: light / 8160,
+            face,
+            rgb: rgb.map((x) => x / 8160),
+          },
           m,
           score: rankFrame(
             { face, m, light: light / 8160, detail: detail / 4080 },
@@ -139,6 +149,7 @@ export async function analyze(
   for (const shot of shots) shot.score = frames[shot.order - 1].score;
   return {
     shots,
+    stats: new Map(shots.map((s) => [s.order, frames[s.order - 1].stats])),
     focus: new Map(
       shots.map((s) => [s.order, facesByClip.get(frames[s.order - 1].c)]),
     ),

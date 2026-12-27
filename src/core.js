@@ -26,6 +26,12 @@ export const transitions = [
   "Page turn",
   "Venetian",
   "Diamond wipe",
+  "Wave wipe",
+  "Ribbon slide",
+  "Pinwheel tiles",
+  "Curtain lift",
+  "Soft sweep",
+  "Split zoom",
 ];
 export function transitionTime(c) {
   return c && transitions.includes(c.transition) && c.transition !== "None"
@@ -201,7 +207,11 @@ export function arrange(shots, music, style, hook) {
     snapped = 0;
   list.forEach((c, i) => {
     delete c.score;
-    c.transition = i ? style : "None";
+    c.transition = i
+      ? typeof style === "function"
+        ? style(list[i - 1], c)
+        : style
+      : "None";
     c.transitionSeconds = Math.min(
       0.4,
       duration(c) * 0.35,

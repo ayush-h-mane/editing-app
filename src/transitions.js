@@ -21,7 +21,120 @@ export function blend(g, previous, name, p) {
     g.clip("evenodd");
     full();
   };
+  if (p <= 0) {
+    full();
+    g.restore();
+    return;
+  }
   switch (name) {
+    case "Wave wipe": {
+      g.beginPath();
+      g.moveTo(0, 0);
+      for (let j = 0; j <= 64; j++) {
+        const y = j / 64;
+        g.lineTo(
+          w *
+            (p +
+              0.1 *
+                Math.sin(Math.PI * p) *
+                Math.sin(Math.PI * (3 * y - 2 * p))),
+          y * h,
+        );
+      }
+      g.lineTo(0, h);
+      g.closePath();
+      reveal();
+      break;
+    }
+    case "Ribbon slide": {
+      for (let i = 0; i < 8; i++) {
+        const u = clamp(p * 1.35 - i * 0.05, 0, 1);
+        const y = (h * i) / 8;
+        g.drawImage(previous, 0, y, w, h / 8, -w * u * u, y, w, h / 8);
+      }
+      break;
+    }
+    case "Pinwheel tiles": {
+      const side = Math.max(w, h) / 6;
+      for (let y = 0; y < h; y += side)
+        for (let x = 0; x < w; x += side) {
+          const u = clamp(p * 1.5 - 0.25 * (x / w + y / h), 0, 1);
+          if (u === 1) continue;
+          g.save();
+          g.translate(x + side / 2, y + side / 2);
+          g.rotate((u * Math.PI) / 2);
+          g.scale(1 - u, 1 - u);
+          g.drawImage(
+            previous,
+            x,
+            y,
+            side,
+            side,
+            -side / 2,
+            -side / 2,
+            side,
+            side,
+          );
+          g.restore();
+        }
+      break;
+    }
+    case "Curtain lift": {
+      const bottom = h * (1 - p);
+      g.drawImage(previous, 0, -h * p, w, h);
+      const shade = g.createLinearGradient(0, bottom, 0, bottom + h * 0.12);
+      shade.addColorStop(0, "rgba(0,0,0," + 0.55 * Math.sin(p * Math.PI) + ")");
+      shade.addColorStop(1, "transparent");
+      g.fillStyle = shade;
+      g.fillRect(0, bottom, w, h * 0.12);
+      break;
+    }
+    case "Soft sweep": {
+      const edge = ((1 - p) * 1.4 - 0.4) * w;
+      if (edge > 0)
+        g.drawImage(
+          previous,
+          0,
+          0,
+          Math.round(edge),
+          h,
+          0,
+          0,
+          Math.round(edge),
+          h,
+        );
+      for (let i = 0; i < 80; i++) {
+        const l = Math.max(0, Math.round(edge + (i * w) / 200)),
+          r = Math.min(w, Math.round(edge + ((i + 1) * w) / 200));
+        if (r <= l) continue;
+        g.globalAlpha = 1 - (i + 0.5) / 80;
+        g.drawImage(previous, l, 0, r - l, h, l, 0, r - l, h);
+      }
+      break;
+    }
+    case "Split zoom": {
+      for (const dir of [-1, 1]) {
+        g.save();
+        g.beginPath();
+        g.rect(dir < 0 ? 0 : w / 2, 0, w / 2, h);
+        g.clip();
+        g.translate(w * (0.5 + dir * p * 0.55), h / 2);
+        g.scale(1 + p * 0.4, 1 + p * 0.4);
+        g.drawImage(
+          previous,
+          dir < 0 ? 0 : w / 2,
+          0,
+          w / 2,
+          h,
+          dir < 0 ? -w / 2 : 0,
+          -h / 2,
+          w / 2,
+          h,
+        );
+        g.restore();
+      }
+      break;
+    }
     case "Fan":
       g.beginPath();
       for (let i = 0; i < 4; i++) {

@@ -904,3 +904,20 @@ nav #Transitions {
 .cueReview {
   overflow-wrap: anywhere;
 }
+
+#suggestions .highlight {
+  flex-wrap: wrap;
+}
+#suggestions .highlight details {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+#suggestions .highlight summary {
+  cursor: pointer;
+  color: var(--lime);
+  padding: 5px;
+}
+#suggestions .highlight input[type="number"] {
+  min-width: 0;
+  width: 100%;
+}

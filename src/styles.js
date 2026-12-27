@@ -29,6 +29,10 @@ const palettes = {
   Cobalt: [0x16163d, 0xe6f3ff, 1.15, 1.09, 0x4456a8],
   Olive: [0x081f18, 0xffebc1, 0.68, 1.21, 0x888c4d],
   Peach: [0x492535, 0xfffdde, 0.88, 0.94, 0xf5a883],
+  "Teal shadows": [0x031e25, 0xffe4bc, 1.18, 1.21, 0x717369],
+  "Dusty lilac": [0x30283e, 0xffefe4, 0.66, 0.92, 0xa68196],
+  "Silver bleach": [0x071218, 0xf5ffff, 0.32, 1.74, 0x747773],
+  "Red velvet": [0x230813, 0xffeeb9, 1.42, 1.25, 0xc24a38],
   Twilight: [0x070f34, 0xffced6, 1.13, 1.24, 0x94468a],
 };
 export const filters = ["None", ...Object.keys(palettes)];
@@ -68,6 +72,10 @@ export const effects = [
   "Streaks",
   "VHS drift",
   "Light rays",
+  "Lens ripple",
+  "Speed streak",
+  "Glass flutes",
+  "Print dots",
 ];
 export const motions = [
   "None",
@@ -96,6 +104,10 @@ export const motions = [
   "Drift zoom",
   "Spiral",
   "Whip tilt",
+  "Impact zoom",
+  "Diagonal drift",
+  "Sway roll",
+  "Double pulse",
 ];
 export const entrances = [
   "None",
@@ -123,6 +135,10 @@ export const entrances = [
   "Iris wide",
   "Backspin",
   "Glide",
+  "Corner peel",
+  "Fan open",
+  "Slingshot",
+  "Center slit",
 ];
 export function tone(g, name, amount) {
   if (!Object.hasOwn(palettes, name) || !amount) return;
@@ -194,6 +210,29 @@ export function animate(g, c, t, duration) {
       break;
     case "Spiral":
       transform(1 + a * 0.7 * p, 0, 0, a * 0.38 * p);
+      break;
+    case "Impact zoom":
+      transform(1 + a * 0.48 * Math.exp(-140 * (p - 0.42) ** 2));
+      break;
+    case "Diagonal drift":
+      transform(1 + 0.32 * a, (p - 0.5) * a * 0.3, (0.5 - p) * a * 0.3);
+      break;
+    case "Sway roll":
+      transform(
+        1 + 0.32 * a,
+        0.045 * a * Math.sin(r),
+        0,
+        0.08 * a * Math.cos(r),
+      );
+      break;
+    case "Double pulse":
+      transform(
+        1 +
+          0.32 *
+            a *
+            (Math.exp(-190 * (p - 0.27) ** 2) +
+              0.65 * Math.exp(-190 * (p - 0.55) ** 2)),
+      );
       break;
     case "Whip tilt":
       transform(1 + 0.6 * a, 0, 0.27 * a * Math.tanh(16 * (p - 0.5)));
@@ -326,6 +365,25 @@ export function animate(g, c, t, duration) {
       case "Backspin":
         transform(1 + u, 0, 0, -Math.PI * u ** 3 * dir);
         g.globalAlpha *= 1 - u;
+        break;
+      case "Corner peel":
+        g.translate(w * u * dir, h * u);
+        transform(1 - u * 0.4, 0, 0, dir * u * 0.65);
+        break;
+      case "Fan open":
+        g.translate(w / 2, h);
+        g.rotate(u * dir * 1.55);
+        g.translate(-w / 2, -h);
+        g.globalAlpha *= 1 - u;
+        break;
+      case "Slingshot":
+        g.translate(w * dir * u * u * (2.4 * u - 1.4), 0);
+        transform(1 + 0.15 * Math.sin(u * Math.PI));
+        break;
+      case "Center slit":
+        g.beginPath();
+        g.rect((w * u) / 2, 0, w * (1 - u), h);
+        g.clip();
         break;
       case "Glide":
         g.translate(w * 0.28 * u * u * dir, h * 0.12 * u * u * dir);
@@ -628,6 +686,66 @@ export function fx(g, name, a, t) {
         buffer.height = bh;
       }
       buffer.getContext("2d").drawImage(g.canvas, 0, 0, bw, bh);
+      if (name === "Lens ripple") {
+        for (let i = 0; i < 96; i++) {
+          const y = Math.round((i * h) / 96),
+            height = Math.round(((i + 1) * h) / 96) - y;
+          const offset = w * 0.035 * Math.cos((20 * i) / 96 - 5 * t);
+          g.drawImage(
+            buffer,
+            0,
+            y,
+            w,
+            height,
+            offset - w * 0.04,
+            y,
+            w * 1.08,
+            height,
+          );
+        }
+      }
+      if (name === "Glass flutes") {
+        const n = 20;
+        for (let i = 0; i < n; i++) {
+          const x = (w * i) / n,
+            width = w / n;
+          g.drawImage(
+            buffer,
+            x + width * 0.28,
+            0,
+            width * 0.44,
+            h,
+            x,
+            0,
+            width,
+            h,
+          );
+          const grad = g.createLinearGradient(x, 0, x + width, 0);
+          grad.addColorStop(0, "#ffffff60");
+          grad.addColorStop(0.3, "#ffffff00");
+          grad.addColorStop(1, "#00000044");
+          g.fillStyle = grad;
+          g.fillRect(x, 0, width, h);
+        }
+      }
+      if (name === "Speed streak") {
+        for (let j = 1; j <= 10; j++) {
+          g.globalAlpha = a * 0.18 * (1 - j / 12);
+          g.drawImage(buffer, -w * 0.016 * j, 0, w * (1 + j * 0.016), h);
+        }
+      }
+      if (name === "Print dots") {
+        const pitch = Math.max(3, Math.min(w, h) / 65);
+        g.fillStyle = "#111020";
+        g.beginPath();
+        for (let y = 0; y < h; y += pitch)
+          for (let x = 0; x < w; x += pitch) {
+            const x0 = x + ((Math.round(y / pitch) % 2) * pitch) / 2;
+            g.moveTo(x0 + pitch * 0.31, y);
+            g.arc(x0, y, pitch * 0.31, 0, Math.PI * 2);
+          }
+        g.fill();
+      }
       if (name === "Light rays") {
         g.globalCompositeOperation = "screen";
         g.globalAlpha = 0.06 * a;

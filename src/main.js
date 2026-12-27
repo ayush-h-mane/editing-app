@@ -1,3 +1,4 @@
+import { sequenceBy, joinStyle, trimHighlight } from "./flow.js";
 import { Captions } from "lucide";
 import {
   suggestLines,
@@ -2675,11 +2676,15 @@ async function analyze() {
             ? "Lead with a face. Alternate detail shots and wider scenes, then return to the subject."
             : "Open wide, move into details and finish with a steady shot.") +
         "</p>" +
+        '<label>Shot order<select id="flowOrder"><option>Current order</option><option>Build energy</option><option>Match colors</option></select></label><small>Build energy puts calmer shots first. Match colors groups similar tones.</small>' +
         '<label>Camera moves<select id="autoMoves"><option>Off</option><option>Alternate zoom</option><option>Punch in</option>' +
         (faces ? "<option>Follow faces</option>" : "") +
         "</select></label><small>Creates editable keys on clips without an existing keyframe path.</small>" +
-        '<label>Transitions<select id="autoTransition">' +
-        transitions.map((name) => "<option>" + name + "</option>").join("") +
+        '<label>Transitions<select id="autoTransition"><option>None</option><option>Adaptive</option>' +
+        transitions
+          .slice(1)
+          .map((name) => "<option>" + name + "</option>")
+          .join("") +
         "</select></label>" +
         '<label class="switch"><input id="hook" type="checkbox">Lead with the highest scoring shot</label>' +
         (state.music?.beats?.length
@@ -2690,7 +2695,7 @@ async function analyze() {
         shots
           .map(
             (c, i) =>
-              '<label class="highlight"><input type="checkbox" checked data-pick="' +
+              '<div class="highlight"><input aria-label="Include shot" type="checkbox" checked data-pick="' +
               i +
               '"><img alt="" src="' +
               (thumbs.get(c.order) || src(c).thumb) +
@@ -2700,7 +2705,7 @@ async function analyze() {
               c.start.toFixed(2) +
               " – " +
               c.end.toFixed(2) +
-              " s</span></label>",
+              " s</span></div>",
           )
           .join("") +
         "</div><small>Replaces the visual track. Titles and audio retain their current timing. Undo restores the sequence.</small>" +
@@ -2711,13 +2716,22 @@ async function analyze() {
         ),
     );
     const picks = [...box.querySelectorAll("[data-pick]")];
+    const trimmed = shots.slice();
     let sequence = shots.map((_, i) => i);
     const chosen = () => {
       const cut = arrange(
-        sequence.filter((i) => picks[i].checked).map((i) => shots[i]),
+        sequenceBy(
+          sequence.filter((i) => picks[i].checked).map((i) => trimmed[i]),
+          result.stats,
+          $("flowOrder").value,
+          $("hook").checked,
+        ),
         $("beatMatch")?.checked ? state.music : null,
-        $("autoTransition").value,
-        $("hook").checked,
+        $("autoTransition").value === "Adaptive"
+          ? (a, b) =>
+              joinStyle(result.stats.get(a.order), result.stats.get(b.order))
+          : $("autoTransition").value,
+        false,
       );
       cut.list = cut.list.map((c, i) =>
         directShot(c, $("autoMoves").value, result.focus.get(c.order), i),
@@ -2779,9 +2793,9 @@ async function analyze() {
         " shots" +
         ($("beatMatch")?.checked ? " · " + snapped + " beat matches" : "");
       for (const pick of picks) {
-        const orig = shots[+pick.dataset.pick],
+        const orig = trimmed[+pick.dataset.pick],
           n = list.findIndex((c) => c.order === orig.order);
-        const label = pick.closest("label");
+        const label = pick.closest(".highlight");
         if (!label.querySelector("button")) {
           for (const step of [-1, 1]) {
             const move = document.createElement("button");
@@ -2805,10 +2819,46 @@ async function analyze() {
                 ...sequence.filter((i) => !picks[i].checked),
               ];
               $("hook").checked = false;
+              $("flowOrder").value = "Current order";
               update();
             };
             label.append(move);
           }
+        }
+        if (!label.querySelector("details")) {
+          const k = +pick.dataset.pick,
+            base = shots[k],
+            width = (base.end - base.start) / base.speed;
+          const detail = document.createElement("details");
+          detail.innerHTML =
+            '<summary>Trim shot</summary><div class="grid">' +
+            ["Start", "End"]
+              .map(
+                (side) =>
+                  "<label>Remove from " +
+                  side.toLowerCase() +
+                  ' (s)<input type="number" min="0" step="0.01" value="0" max="' +
+                  Math.max(0, width - 0.1) +
+                  '"></label>',
+              )
+              .join("") +
+            "</div><small></small>";
+          const fields = [...detail.querySelectorAll("input")];
+          let prior = [0, 0];
+          for (const field of fields)
+            field.onchange = () => {
+              const values = fields.map((f) => f.valueAsNumber);
+              try {
+                trimmed[k] = trimHighlight(base, ...values);
+                prior = values;
+                detail.querySelector("small").textContent = "";
+                update();
+              } catch (e) {
+                fields.forEach((f, i) => (f.value = prior[i]));
+                detail.querySelector("small").textContent = e.message;
+              }
+            };
+          label.append(detail);
         }
         const [up, down] = label.querySelectorAll("button");
         up.disabled = n < 1;
@@ -2821,10 +2871,14 @@ async function analyze() {
           orig.start.toFixed(2) +
           " – " +
           (list[n] || orig).end.toFixed(2) +
-          " s";
+          " s" +
+          (n > 0 && list[n].transition !== "None"
+            ? " · " + list[n].transition
+            : "");
       }
     }
     for (const el of [
+      $("flowOrder"),
       ...picks,
       $("hook"),
       $("beatMatch"),

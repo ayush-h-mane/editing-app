@@ -69,7 +69,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 if (!reorder) return;
                 reorder.click();
                 get('hook').click();
-                get('autoTransition').value = 'Dissolve';
+                get('flowOrder').value = 'Match colors';
+                get('autoTransition').value = 'Adaptive';
+                const trim = document.querySelector('#suggestions details input');
+                trim.value = '0.1';
+                trim.dispatchEvent(new Event('change'));
+                if (trim.value !== '0.1') return;
                 get('autoMoves').value = 'Alternate zoom';
                 get('apply').click();
                 if (document.querySelectorAll('.clip').length < 2) return;
